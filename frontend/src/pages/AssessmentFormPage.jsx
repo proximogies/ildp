@@ -125,6 +125,15 @@ export default function AssessmentFormPage() {
           </div>
 
           {/* Indicators & Questions */}
+          {totalQuestions === 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              <p className="font-semibold">Assessment questions are unavailable</p>
+              <p className="mt-1">
+                The questionnaire has not been loaded into the database. Please contact an administrator and do not submit this assessment yet.
+              </p>
+            </div>
+          )}
+
           {activeDomain?.indicators?.map(indicator => (
             <div key={indicator.id} className="card p-5 space-y-4">
               <div>
@@ -162,7 +171,7 @@ export default function AssessmentFormPage() {
                   Next <ChevronRight size={16} />
                 </button>
               ) : (
-                <button className="btn-primary" onClick={handleSubmit} disabled={submitting}>
+                <button className="btn-primary" onClick={handleSubmit} disabled={submitting || totalQuestions === 0}>
                   <Send size={16} /> {submitting ? 'Submitting...' : 'Submit Assessment'}
                 </button>
               )}
