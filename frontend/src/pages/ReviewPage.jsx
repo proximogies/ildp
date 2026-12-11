@@ -1,155 +1,126 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
+import { CheckCircle2, Flag, GitCompare } from 'lucide-react';
 import api from '../lib/api.js';
-import { CheckCircle, RotateCcw, Clock, ArrowLeft, AlertCircle } from 'lucide-react';
+import { useInstrument, errorMessage } from '../lib/instrument.js';
+import { PageHeader, Section, Alert, Loader, Field } from '../components/ui.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
+import AssessmentRecord from '../components/AssessmentRecord.jsx';
 
 export default function ReviewPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [assessment, setAssessment] = useState(null);
-  const [comment, setComment] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [acting, setActing] = useState(false);
+  const instrument = useInstrument();
+  const [a, setA] = useState(null);
+  const [comments, setComments] = useState('');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
 
-  useEffect(() => {
-    api.get(`/assessments/${id}`)
-      .then(r => setAssessment(r.data.data))
-      .catch(() => setError('Failed to load assessment.'))
-      .finally(() => setLoading(false));
-  }, [id]);
+  const load = useCallback(() => api.get(`/assessments/${id}`).then(r => setA(r.data.data)).catch(e => setError(errorMessage(e))), [id]);
+  useEffect(() => { load(); }, [load]);
 
-  const act = async (action) => {
-    setError('');
-    setActing(true);
+  const decide = async kind => {
+    if (kind === 'flag' && !comments.trim()) { setError('Enter comments explaining what the assignee must correct.'); return; }
+    if (kind === 'approve' && !window.confirm('Approve this assessment? It will be locked, scored and diagnosed.')) return;
+    setBusy(kind); setError('');
     try {
-      await api.post(`/assessments/${id}/${action}`, { comment });
-      navigate('/assessments');
-    } catch (err) {
-      setError(err.response?.data?.message || `Failed to ${action.replace('-', ' ')} assessment.`);
-      setActing(false);
-    }
+      await api.post(`/assessments/${id}/${kind}`, { comments });
+      navigate(kind === 'approve' ? `/assessments/${id}/scorecard` : '/review');
+    } catch (e) { setError(errorMessage(e)); } finally { setBusy(''); }
   };
 
-  if (loading) return <div className="p-6 animate-pulse"><div className="h-8 bg-gray-200 rounded w-64" /></div>;
-  if (!assessment) return <div className="p-6 text-gray-500">Assessment not found.</div>;
-
-  // Group responses by domain
-  const byDomain = {};
-  for (const r of assessment.responses || []) {
-    const key = r.domain?.id;
-    if (!byDomain[key]) byDomain[key] = { domain: r.domain, responses: [] };
-    byDomain[key].responses.push(r);
-  }
-
-  const apiBase = import.meta.env.VITE_API_URL
-    ? import.meta.env.VITE_API_URL.replace('/api', '')
-    : '';
+  if (error && !a) return <div className="p-4 sm:p-6 lg:p-8"><Alert>{error}</Alert></div>;
+  if (!a || !instrument) return <Loader />;
+  const canReview = a.permissions.review;
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
-      <Link to="/assessments" className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 transition-colors">
-        <ArrowLeft size={14} /> Back to Assessments
-      </Link>
-
-      {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm flex items-start gap-2">
-          <AlertCircle size={15} className="shrink-0 mt-0.5" /> {error}
-        </div>
+    <div className="p-4 sm:p-6 lg:p-8 max-w-[1200px] mx-auto">
+      <PageHeader
+        back={{ to: '/review', label: 'Review queue' }}
+        eyebrow={`Review · ${a.round.title} · version ${a.version}`}
+        title={a.association.name}
+        subtitle={`Assigned to ${a.assignedTo ? `${a.assignedTo.firstName} ${a.assignedTo.lastName}` : '—'}${a.exceptionReason ? ` · Exception: ${a.exceptionReason}` : ''}`}
+        actions={<><StatusBadge status={a.status} />{a.status === 'approved' && <Link className="btn-primary" to={`/assessments/${id}/scorecard`}>Scorecard</Link>}</>}
+      />
+      {canReview && (
+        <Section title="Reviewer decision" className="mb-6" subtitle="Approve locks this version and generates scores, the scorecard and the Canvas diagnosis. Flag returns it to the assignee with your comments; the next submission becomes a new version.">
+          <Alert className="mb-3">{error}</Alert>
+          {a.validation.errors.length > 0 && <Alert kind="warning" className="mb-3">This submission has validation errors — flag it for correction.</Alert>}
+          <Field label="Comments (required when flagging)"><textarea className="input" rows={3} value={comments} onChange={e => setComments(e.target.value)} /></Field>
+          <div className="flex gap-2 mt-3">
+            <button className="btn-primary" disabled={!!busy || a.validation.errors.length > 0} onClick={() => decide('approve')}><CheckCircle2 size={15} /> {busy === 'approve' ? 'Approving…' : 'Approve'}</button>
+            <button className="btn-secondary text-orange-700" disabled={!!busy} onClick={() => decide('flag')}><Flag size={15} /> {busy === 'flag' ? 'Returning…' : 'Flag and return'}</button>
+          </div>
+        </Section>
       )}
-
-      <div className="card p-6">
-        <div className="flex items-start justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">{assessment.association?.name}</h1>
-            <p className="text-gray-500 text-sm mt-0.5">{assessment.assessmentRound?.title}</p>
-            {assessment.submittedBy && (
-              <p className="text-xs text-gray-400 mt-1">
-                Submitted by {assessment.submittedBy.firstName} {assessment.submittedBy.lastName}
-              </p>
-            )}
-          </div>
-          <StatusBadge status={assessment.status} />
-        </div>
-      </div>
-
-      {/* Responses by domain */}
-      {Object.values(byDomain).length === 0 ? (
-        <div className="card p-8 text-center text-gray-400">No responses recorded for this assessment.</div>
-      ) : Object.values(byDomain).map(({ domain, responses }) => (
-        <div key={domain?.id} className="card overflow-hidden">
-          <div className="px-5 py-3 bg-gray-50 border-b border-gray-200">
-            <h3 className="font-semibold text-gray-900 text-sm">{domain?.code} – {domain?.title}</h3>
-          </div>
-          <div className="divide-y divide-gray-100">
-            {responses.map(r => (
-              <div key={r.id} className="px-5 py-3">
-                <p className="text-sm text-gray-500">{r.question?.questionText}</p>
-                <p className="text-sm font-medium text-gray-900 mt-1">
-                  {r.responseValueText ?? (r.responseValueNumber != null ? r.responseValueNumber : (
-                    <span className="text-gray-400 italic">No response</span>
-                  ))}
-                </p>
-                {r.comment && <p className="text-xs text-gray-400 mt-1 italic">"{r.comment}"</p>}
-                {r.evidence?.length > 0 && (
-                  <div className="mt-2 flex gap-2 flex-wrap">
-                    {r.evidence.map(e => (
-                      <a
-                        key={e.id}
-                        href={`${apiBase}/uploads/${e.file?.filePath}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs text-growth-600 hover:underline bg-growth-50 px-2 py-1 rounded"
-                      >
-                        📎 {e.file?.fileName}
-                      </a>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
-
-      {/* Reviewer actions */}
-      <div className="card p-5 space-y-4">
-        <h3 className="font-semibold text-gray-900">Reviewer Decision</h3>
-        <div>
-          <label className="label">Comment (optional)</label>
-          <textarea
-            className="input"
-            rows={3}
-            value={comment}
-            onChange={e => setComment(e.target.value)}
-            placeholder="Add review notes..."
-          />
-        </div>
-        <div className="flex gap-3 flex-wrap">
-          <button
-            className="flex items-center gap-2 px-4 py-2 bg-growth-600 hover:bg-growth-700 text-white rounded-xl font-medium text-sm transition-colors disabled:opacity-50"
-            onClick={() => act('approve')}
-            disabled={acting}
-          >
-            <CheckCircle size={16} /> Approve
-          </button>
-          <button
-            className="flex items-center gap-2 px-4 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-xl font-medium text-sm transition-colors disabled:opacity-50"
-            onClick={() => act('request-correction')}
-            disabled={acting}
-          >
-            <RotateCcw size={16} /> Request Correction
-          </button>
-          <button
-            className="flex items-center gap-2 px-4 py-2 border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-xl font-medium text-sm transition-colors disabled:opacity-50"
-            onClick={() => act('review')}
-            disabled={acting}
-          >
-            <Clock size={16} /> Mark Under Review
-          </button>
-        </div>
-      </div>
+      {!canReview && <Alert kind="info" className="mb-5">{a.status === 'submitted' ? 'Only reviewers and program managers can decide on this assessment.' : `This assessment is ${a.status}; there is nothing to review.`}</Alert>}
+      {a.submissions.length >= 2 && <VersionChanges id={id} versions={a.submissions.map(x => x.version)} instrument={instrument} />}
+      <AssessmentRecord a={a} instrument={instrument} />
     </div>
+  );
+}
+
+const T1_LABELS = instrument => Object.fromEntries([
+  ['associationName', 'Name of association'], ['associationType', 'Type of association'],
+  ...[...instrument.table1.members, ...instrument.table1.pwd, ...instrument.table1.leaders].map(f => [f.key, f.label]),
+  ['selectionMethod', 'Leadership selection method'], ['selectionMethodOther', 'Selection method (other)'], ['youthAgeMin', 'Youth age from'], ['youthAgeMax', 'Youth age to'],
+]);
+const show = v => (v === null || v === undefined || v === '' ? '—' : String(v));
+const posText = p => `${p.sex || '—'}, ${p.age ?? '—'}${p.isPwd ? ', PWD' : ''}, role ${p.keyDecisionRole}`;
+
+// Differences between two submitted versions (reviewer sees what the assignee changed after a flag).
+export function diffSubmissions(prev, cur, instrument) {
+  const labels = T1_LABELS(instrument);
+  const t1 = Object.keys(labels).filter(k => show(prev[k]) !== show(cur[k])).map(k => ({ field: labels[k], from: show(prev[k]), to: show(cur[k]) }));
+  const key = p => (p.title || '').trim().toLowerCase();
+  const before = new Map(prev.positions.map(p => [key(p), p]));
+  const after = new Map(cur.positions.map(p => [key(p), p]));
+  const positions = [];
+  for (const [k, p] of after) {
+    const o = before.get(k);
+    if (!o) positions.push({ title: p.title, from: 'not in register', to: posText(p) });
+    else if (posText(o) !== posText(p) || (o.holderName || '') !== (p.holderName || '')) positions.push({ title: p.title, from: `${o.holderName ? `${o.holderName}: ` : ''}${posText(o)}`, to: `${p.holderName ? `${p.holderName}: ` : ''}${posText(p)}` });
+  }
+  for (const [k, o] of before) if (!after.has(k)) positions.push({ title: o.title, from: posText(o), to: 'removed' });
+  const rb = Object.fromEntries(prev.responses.map(r => [r.indicatorNo, r]));
+  const ra = Object.fromEntries(cur.responses.map(r => [r.indicatorNo, r]));
+  const items = instrument.domains.flatMap(d => d.items).flatMap(i => {
+    const o = rb[i.no] || {}; const n = ra[i.no] || {};
+    const out = [];
+    if (show(o.score) !== show(n.score)) out.push({ no: i.no, what: 'Score', from: show(o.score), to: show(n.score) });
+    if ((o.observation || '') !== (n.observation || '')) out.push({ no: i.no, what: 'Observation', from: show(o.observation), to: show(n.observation) });
+    const fo = (prev.evidence?.[i.no] || []).length; const fn = (cur.evidence?.[i.no] || []).length;
+    if (fo !== fn) out.push({ no: i.no, what: 'Evidence files', from: String(fo), to: String(fn) });
+    return out;
+  });
+  return { t1, positions, items, count: t1.length + positions.length + items.length };
+}
+
+function VersionChanges({ id, versions, instrument }) {
+  const [latest, previous] = [versions[0], versions[1]];
+  const [diff, setDiff] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    Promise.all([api.get(`/assessments/${id}/submissions/${previous}`), api.get(`/assessments/${id}/submissions/${latest}`)])
+      .then(([p, c]) => setDiff(diffSubmissions(p.data.data.snapshot, c.data.data.snapshot, instrument)))
+      .catch(e => setError(errorMessage(e)));
+  }, [id, latest, previous, instrument]);
+  const Table = ({ head, rows }) => (
+    <table className="w-full text-sm mb-4">
+      <thead className="text-left text-earth-600 border-b"><tr>{head.map(h => <th key={h} className="py-1.5 pr-3">{h}</th>)}</tr></thead>
+      <tbody>{rows.map((r, i) => <tr key={i} className="border-b border-earth-100 align-top">{r.map((c, j) => <td key={j} className={`py-1.5 pr-3 ${j === r.length - 2 ? 'text-red-700 line-through decoration-red-300' : ''} ${j === r.length - 1 ? 'text-green-800 font-medium' : ''}`}>{c}</td>)}</tr>)}</tbody>
+    </table>
+  );
+  return (
+    <Section title={<span className="inline-flex items-center gap-2"><GitCompare size={18} /> Changes in version {latest} since version {previous}</span>} className="mb-6">
+      <Alert>{error}</Alert>
+      {!diff ? <p className="text-sm text-earth-600">Comparing…</p> : diff.count === 0 ? <p className="text-sm text-earth-600">No changes to Table 1, the register or the indicators.</p> : (
+        <>
+          {diff.t1.length > 0 && <><p className="font-semibold text-sm mb-1">Table 1</p><Table head={['Field', 'Before', 'After']} rows={diff.t1.map(x => [x.field, x.from, x.to])} /></>}
+          {diff.positions.length > 0 && <><p className="font-semibold text-sm mb-1">Table 2 register</p><Table head={['Position', 'Before', 'After']} rows={diff.positions.map(x => [x.title, x.from, x.to])} /></>}
+          {diff.items.length > 0 && <><p className="font-semibold text-sm mb-1">Tables 4A–4E</p><Table head={['Indicator', 'Change', 'Before', 'After']} rows={diff.items.map(x => [x.no, x.what, x.from, x.to])} /></>}
+        </>
+      )}
+    </Section>
   );
 }

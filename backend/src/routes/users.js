@@ -47,6 +47,16 @@ router.get('/', authorize('manage_users'), async (req, res) => {
   res.json({ success: true, data: users, meta: { total, page: +page, limit: +limit } });
 });
 
+// GET /api/users/assignable — facilitators / association leaders / staff for assignment pickers
+router.get('/assignable', async (req, res) => {
+  const users = await prisma.user.findMany({
+    where: { deletedAt: null, status: 'active', userRoles: { some: { role: { code: { in: ['facilitator', 'association_leader', 'program_manager', 'super_admin', 'reviewer'] } } } } },
+    select: { id: true, firstName: true, lastName: true, email: true, userRoles: { select: { role: { select: { code: true, name: true } } } } },
+    orderBy: { firstName: 'asc' },
+  });
+  res.json({ success: true, data: users.map(u => ({ id: u.id, firstName: u.firstName, lastName: u.lastName, email: u.email, roles: u.userRoles.map(r => r.role.code) })) });
+});
+
 // GET /api/users/:id
 router.get('/:id', authorize('manage_users'), async (req, res) => {
   const user = await prisma.user.findUniqueOrThrow({

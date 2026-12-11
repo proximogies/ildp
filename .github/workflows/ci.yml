@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ilm
+          POSTGRES_PASSWORD: ilm
+          POSTGRES_DB: ilm
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ilm -d ilm" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://ilm:ilm@localhost:5432/ilm
+      DIRECT_URL: postgresql://ilm:ilm@localhost:5432/ilm
+      JWT_SECRET: ci-secret
+      PORT: 9100
+      REMINDERS_DISABLED: 'true'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm test
+      - run: npx prisma migrate deploy
+      - run: npm run db:seed
+      - name: End-to-end workflow tests
+        run: |
+          node src/index.js > api.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:9100/api/health && break; sleep 1; done
+          API_URL=http://localhost:9100/api npm run test:e2e || (cat api.log; exit 1)
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
