@@ -78,3 +78,24 @@ export async function sendPasswordResetEmail({ to, firstName, resetUrl }) {
     `),
   });
 }
+
+const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Digest of reminders for one user (deadlines, overdue actions, pending reviews).
+export async function sendReminderEmail({ to, firstName, items, appUrl }) {
+  if (!process.env.BREVO_API_KEY) return false;
+  const client = getClient();
+  const list = items.map(i => `<li style="margin: 0 0 10px;"><strong>${escapeHtml(i.title)}</strong><br/><span style="color:#4b5563;">${escapeHtml(i.message)}</span></li>`).join('');
+  await client.transactionalEmails.sendTransacEmail({
+    sender: { name: MAIL_FROM_NAME, email: MAIL_FROM },
+    to: [{ email: to, name: firstName }],
+    subject: `${APP_NAME}: ${items.length} item${items.length === 1 ? '' : 's'} need your attention`,
+    htmlContent: baseTemplate(`
+      <p style="font-size: 16px; margin: 0 0 8px;">Hi <strong>${escapeHtml(firstName)}</strong>,</p>
+      <p style="color: #4b5563; margin: 0 0 16px;">The following need your attention:</p>
+      <ul style="padding-left: 18px; margin: 0 0 24px;">${list}</ul>
+      <div style="text-align: center;"><a href="${appUrl}" style="background: #2d6a4f; color: #fff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: 600;">Open the platform</a></div>
+    `),
+  });
+  return true;
+}

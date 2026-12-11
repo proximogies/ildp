@@ -1,136 +1,97 @@
 import { useEffect, useState } from 'react';
-import api from '../lib/api.js';
-import { BarChart3, Download, Plus, AlertCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
-import { useForm } from 'react-hook-form';
-
-const REPORT_TYPES = [
-  { value: 'association_scorecard', label: 'Association Scorecard' },
-  { value: 'round_summary', label: 'Round Summary Report' },
-  { value: 'state_comparison', label: 'State Comparison Report' },
-  { value: 'action_plan_progress', label: 'Action Plan Progress Report' },
-];
+import { Download, FileText } from 'lucide-react';
+import api from '../lib/api.js';
+import { errorMessage, fmtPct, fullName } from '../lib/instrument.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { PageHeader, Section, Alert, Loader, Empty } from '../components/ui.jsx';
+import StatusBadge from '../components/StatusBadge.jsx';
+import { BandBadge } from '../components/ilm.jsx';
 
 export default function ReportsPage() {
-  const [reports, setReports] = useState([]);
-  const [showForm, setShowForm] = useState(false);
-  const [formError, setFormError] = useState('');
+  const { hasRole } = useAuth();
+  const staff = hasRole('super_admin') || hasRole('program_manager');
+  const [rounds, setRounds] = useState([]);
   const [associations, setAssociations] = useState([]);
-  const { register, handleSubmit, reset, formState: { isSubmitting } } = useForm();
-
-  const fetchReports = () => api.get('/reports').then(r => setReports(r.data.data));
+  const [roundId, setRoundId] = useState('');
+  const [report, setReport] = useState(null);
+  const [log, setLog] = useState([]);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    fetchReports();
-    api.get('/associations', { params: { limit: 100 } }).then(r => setAssociations(r.data.data));
+    api.get('/assessment-rounds').then(r => setRounds(r.data.data)).catch(() => {});
+    api.get('/associations').then(r => setAssociations(r.data.data)).catch(() => {});
+    if (staff || hasRole('reviewer')) api.get('/reports').then(r => setLog(r.data.data)).catch(() => {});
   }, []);
 
-  const onSubmit = async (data) => {
-    setFormError('');
-    try {
-      await api.post('/reports/generate', data);
-      reset();
-      setShowForm(false);
-      fetchReports();
-    } catch (err) {
-      setFormError(err.response?.data?.message || 'Failed to generate report. Please try again.');
-    }
-  };
+  useEffect(() => {
+    if (!roundId) { setReport(null); return; }
+    setLoading(true); setError('');
+    api.get(`/reports/round/${roundId}`).then(r => setReport(r.data.data)).catch(e => setError(errorMessage(e))).finally(() => setLoading(false));
+  }, [roundId]);
 
-  const handleDownload = async (report) => {
+  const csv = async () => {
     try {
-      const res = await api.get(`/reports/${report.id}/download`);
-      // If a file URL is returned, open it
-      if (res.data?.data?.fileUrl) {
-        window.open(res.data.data.fileUrl, '_blank');
-      } else {
-        alert('Report file is not yet available. Generation may still be in progress.');
-      }
-    } catch (err) {
-      alert(err.response?.data?.message || 'Download failed.');
-    }
+      const r = await api.get(`/reports/round/${roundId}`, { params: { format: 'csv' }, responseType: 'blob' });
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement('a'); a.href = url; a.download = `round-${report.round.title.replace(/[^\w-]+/g, '_')}.csv`; a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) { setError(errorMessage(e)); }
   };
 
   return (
-    <div className="p-6 space-y-5">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-900">Reports</h1>
-        <button className="btn-primary flex items-center gap-2" onClick={() => { setShowForm(true); setFormError(''); }}>
-          <Plus size={16} /> Generate Report
-        </button>
-      </div>
-
-      {showForm && (
-        <div className="card p-5">
-          <h2 className="font-semibold text-gray-900 mb-4">Generate New Report</h2>
-
-          {formError && (
-            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm flex items-start gap-2 mb-4">
-              <AlertCircle size={15} className="shrink-0 mt-0.5" /> {formError}
-            </div>
+    <div className="p-4 sm:p-6 lg:p-8 max-w-[1300px] mx-auto">
+      <PageHeader title="Reports" subtitle="Generated from the same approved records the dashboard uses. Round reports aggregate associations without changing their source records." />
+      <Alert className="mb-4">{error}</Alert>
+      {staff && (
+        <Section title="Round report" className="mb-5" actions={report && <button className="btn-secondary" onClick={csv}><Download size={15} /> Export CSV</button>}>
+          <select className="input w-80 mb-4" value={roundId} onChange={e => setRoundId(e.target.value)}><option value="">Select a round…</option>{rounds.map(r => <option key={r.id} value={r.id}>{r.title}{r.period ? ` (${r.period})` : ''}</option>)}</select>
+          {loading && <Loader />}
+          {report && !loading && (
+            <>
+              <div className="grid md:grid-cols-5 gap-3 mb-4 text-sm">
+                <div className="stat-card"><p className="text-2xl font-bold">{report.summary.approved}/{report.summary.participants}</p><p className="text-earth-600">approved</p></div>
+                <div className="stat-card"><p className="text-2xl font-bold">{report.summary.averageScore ?? '—'}</p><p className="text-earth-600">average LQoR</p></div>
+                <div className="stat-card"><p className="text-2xl font-bold">{fmtPct(report.summary.averageWomenPct)}</p><p className="text-earth-600">avg women in leadership</p></div>
+                <div className="stat-card"><p className="text-2xl font-bold">{fmtPct(report.summary.averageYouthPct)}</p><p className="text-earth-600">avg youth in leadership</p></div>
+                <div className="stat-card text-xs">{Object.entries(report.summary.stageDistribution).map(([s, n]) => <p key={s}>{s}: <b>{n}</b></p>)}</div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-left text-earth-600 border-b"><tr><th className="py-2">Association</th><th>Facilitator</th><th>Status</th><th>Result</th><th>Women</th><th>Youth</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>Structural</th></tr></thead>
+                  <tbody>
+                    {report.rows.map(r => (
+                      <tr key={r.associationId} className="border-b border-earth-100">
+                        <td className="py-2"><Link className="text-growth-700 hover:underline" to={`/associations/${r.associationId}/report`}>{r.association}</Link></td>
+                        <td className="text-xs">{r.facilitator || '—'}</td>
+                        <td><StatusBadge status={r.status} /></td>
+                        <td>{r.totalScore != null ? <BandBadge band={r.band} stage={r.stage} score={r.totalScore} /> : '—'}</td>
+                        <td>{fmtPct(r.womenPct)}</td><td>{fmtPct(r.youthPct)}</td>
+                        {['A', 'B', 'C', 'D', 'E'].map(c => <td key={c} className="font-mono">{r[`domain${c}`] ?? '—'}</td>)}
+                        <td className="text-xs capitalize">{r.structuralCategory || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
-
-          <form onSubmit={handleSubmit(onSubmit)} className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="label">Report Type *</label>
-              <select className="input" {...register('reportType', { required: true })}>
-                <option value="">Select type...</option>
-                {REPORT_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="label">Association (optional)</label>
-              <select className="input" {...register('associationId')}>
-                <option value="">All associations</option>
-                {associations.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-            </div>
-            <div className="col-span-2 flex gap-3 justify-end">
-              <button type="button" className="btn-secondary" onClick={() => { setShowForm(false); reset(); setFormError(''); }}>Cancel</button>
-              <button type="submit" className="btn-primary" disabled={isSubmitting}>
-                {isSubmitting ? 'Generating...' : 'Generate'}
-              </button>
-            </div>
-          </form>
-        </div>
+        </Section>
       )}
-
-      <div className="card overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-gray-50 border-b border-gray-200">
-            <tr>
-              {['Report Type', 'Association', 'Generated By', 'Date', ''].map(h => (
-                <th key={h} className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wide">{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {reports.length === 0 ? (
-              <tr><td colSpan={5} className="px-4 py-12 text-center text-gray-400">
-                <BarChart3 size={32} className="mx-auto mb-2 opacity-30" />
-                No reports generated yet
-              </td></tr>
-            ) : reports.map(r => (
-              <tr key={r.id} className="hover:bg-gray-50 transition-colors">
-                <td className="px-4 py-3 font-medium capitalize">{r.reportType?.replace(/_/g, ' ')}</td>
-                <td className="px-4 py-3 text-gray-500">{r.association?.name || 'All'}</td>
-                <td className="px-4 py-3 text-gray-500">
-                  {r.generatedBy ? `${r.generatedBy.firstName} ${r.generatedBy.lastName}` : '—'}
-                </td>
-                <td className="px-4 py-3 text-gray-500">{format(new Date(r.generatedAt), 'MMM d, yyyy HH:mm')}</td>
-                <td className="px-4 py-3">
-                  <button
-                    onClick={() => handleDownload(r)}
-                    className="flex items-center gap-1 text-xs font-medium text-growth-600 hover:text-growth-700 hover:underline transition-colors"
-                  >
-                    <Download size={12} /> Download
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Section title="Association reports" className="mb-5" subtitle="Scorecard, structural profile, Canvas priorities, action plan status and comparison across rounds.">
+        {associations.length === 0 ? <Empty>No associations.</Empty> : (
+          <div className="grid md:grid-cols-3 gap-2">
+            {associations.map(a => <Link key={a.id} to={`/associations/${a.id}/report`} className="flex items-center gap-2 rounded-lg border border-earth-200 px-3 py-2 text-sm hover:border-growth-400"><FileText size={14} className="text-earth-500" />{a.name}</Link>)}
+          </div>
+        )}
+      </Section>
+      {log.length > 0 && (
+        <Section title="Generation log">
+          <ul className="text-xs space-y-1">{log.map(r => <li key={r.id}><span className="font-mono text-earth-500 mr-2">{format(new Date(r.generatedAt), 'd MMM yyyy HH:mm')}</span>{r.reportType} report {r.association ? `· ${r.association.name}` : ''} · {fullName(r.generatedBy)}</li>)}</ul>
+        </Section>
+      )}
     </div>
   );
 }

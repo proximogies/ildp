@@ -1,171 +1,119 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext.jsx';
+import { format } from 'date-fns';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, CartesianGrid } from 'recharts';
 import api from '../lib/api.js';
-import { Building2, ClipboardList, Clock, CheckCircle, AlertTriangle, TrendingUp, Sparkles } from 'lucide-react';
-import { RadarChart, Radar, PolarGrid, PolarAngleAxis, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+import { errorMessage, STAGE_COLORS } from '../lib/instrument.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { PageHeader, Section, Alert, Loader, Stat, Empty } from '../components/ui.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
+import { BandBadge, Lights, LightsLegend } from '../components/ilm.jsx';
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const [summary, setSummary] = useState(null);
-  const [analytics, setAnalytics] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    Promise.all([
-      api.get('/dashboard/summary'),
-      api.get('/dashboard/analytics'),
-    ]).then(([s, a]) => {
-      setSummary(s.data.data);
-      setAnalytics(a.data.data);
-    }).finally(() => setLoading(false));
-  }, []);
-
-  if (loading) return <PageLoader />;
-
-  const stats = [
-    { label: 'Total Associations', value: summary?.totalAssociations, icon: Building2, color: 'from-blue-500 to-blue-600', bgColor: 'bg-blue-50' },
-    { label: 'Active Rounds', value: summary?.activeRounds, icon: ClipboardList, color: 'from-growth-500 to-growth-600', bgColor: 'bg-growth-50' },
-    { label: 'Pending Review', value: summary?.pendingReview, icon: Clock, color: 'from-amber-500 to-amber-600', bgColor: 'bg-amber-50' },
-    { label: 'Completed', value: summary?.completedAssessments, icon: CheckCircle, color: 'from-green-500 to-green-600', bgColor: 'bg-green-50' },
-    { label: 'Overdue Actions', value: summary?.overdueActions, icon: AlertTriangle, color: 'from-red-500 to-red-600', bgColor: 'bg-red-50' },
-  ];
-
-  const radarData = analytics?.domainAnalytics?.map(d => ({
-    domain: d.domain?.code || '',
-    score: parseFloat((d.avgScore || 0).toFixed(2)),
-    fullMark: 4,
-  })) || [];
-
-  const barData = analytics?.domainAnalytics?.map(d => ({
-    name: d.domain?.code || '',
-    score: parseFloat((d.avgScore || 0).toFixed(2)),
-  })) || [];
+  const [d, setD] = useState(null);
+  const [roundId, setRoundId] = useState('');
+  const [rounds, setRounds] = useState([]);
+  const [error, setError] = useState('');
+  useEffect(() => { api.get('/assessment-rounds').then(r => setRounds(r.data.data)).catch(() => {}); }, []);
+  useEffect(() => { api.get('/dashboard/summary', { params: roundId ? { roundId } : {} }).then(r => setD(r.data.data)).catch(e => setError(errorMessage(e))); }, [roundId]);
+  if (error) return <div className="p-4 sm:p-6 lg:p-8"><Alert>{error}</Alert></div>;
+  if (!d) return <Loader />;
+  const fs = d.formationStages;
 
   return (
-    <div className="p-8 space-y-8 max-w-[1600px] mx-auto">
-      {/* Header */}
-      <div className="page-header">
-        <div className="flex items-center gap-3 mb-2">
-          <Sparkles className="text-growth-600" size={28} strokeWidth={2.5} />
-          <h1 className="section-title">Dashboard</h1>
-        </div>
-        <p className="text-earth-600 font-medium">Welcome back, <span className="text-gray-900 font-semibold">{user?.firstName}</span>.</p>
+    <div className="p-4 sm:p-6 lg:p-8 max-w-[1300px] mx-auto">
+      <PageHeader
+        eyebrow="Monitoring"
+        title={`Welcome, ${user?.firstName || ''}`}
+        subtitle="Live from approved assessments, the Canvas and action plans. Every value traces to its assessment and round."
+        actions={<select className="input w-60" value={roundId} onChange={e => setRoundId(e.target.value)}><option value="">All rounds (latest per association)</option>{rounds.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}</select>}
+      />
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+        <Stat label="Associations" value={d.totals.associations} sub={`${d.totals.existing} existing · ${d.totals.formation} formation`} to="/associations" />
+        <Stat label="Active rounds" value={d.totals.activeRounds} to="/assessment-rounds" />
+        <Stat label="Awaiting review" value={d.statusCounts.submitted} sub={`${d.statusCounts.flagged} returned · ${d.statusCounts.draft} draft`} to="/assessments?status=submitted" />
+        <Stat label="Average LQoR score" value={d.averageScore ?? '—'} sub={`${d.statusCounts.approved} approved`} />
+        <Stat label="Actions" value={d.actionCounts.total} sub={`${d.actionCounts.completed} completed · ${d.actionCounts.overdue} overdue`} tone={d.actionCounts.overdue ? 'red' : 'growth'} to="/action-plans" />
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-5">
-        {stats.map((s, idx) => (
-          <div key={s.label} className="stat-card animate-slide-up" style={{ animationDelay: `${idx * 50}ms` }}>
-            <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${s.color} flex items-center justify-center mb-4 shadow-medium`}>
-              <s.icon size={22} className="text-white" strokeWidth={2.5} />
-            </div>
-            <p className="text-3xl font-display font-bold text-gray-900 mb-1">{s.value ?? '—'}</p>
-            <p className="text-sm text-earth-600 font-semibold tracking-tight">{s.label}</p>
+      <div className="grid lg:grid-cols-2 gap-5 mb-5">
+        <Section title="RBET stage distribution">
+          <ResponsiveContainer width="100%" height={220}>
+            <BarChart data={d.stageDistribution}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e8dfd0" />
+              <XAxis dataKey="stage" tick={{ fontSize: 12 }} /><YAxis allowDecimals={false} tick={{ fontSize: 12 }} /><Tooltip />
+              <Bar dataKey="count" radius={[6, 6, 0, 0]}>{d.stageDistribution.map(s => <Cell key={s.stage} fill={STAGE_COLORS[s.stage]} />)}</Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </Section>
+        <Section title="Average domain scores">
+          <div className="space-y-2.5">
+            {d.domainAverages.map(x => (
+              <div key={x.code} className="flex items-center gap-3 text-sm">
+                <span className="w-24 font-semibold">Domain {x.code}</span>
+                <div className="flex-1 h-3 rounded-full bg-earth-100 overflow-hidden"><div className="h-full bg-growth-500 rounded-full" style={{ width: `${x.percent ?? 0}%` }} /></div>
+                <span className="w-24 text-right font-mono text-xs">{x.average == null ? '—' : `${x.average}/${x.maximum}`}</span>
+              </div>
+            ))}
           </div>
-        ))}
+        </Section>
       </div>
 
-      {/* Charts */}
-      {radarData.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="card p-7 animate-slide-up" style={{ animationDelay: '250ms' }}>
-            <div className="flex items-center gap-2 mb-5">
-              <div className="w-1 h-6 bg-gradient-to-b from-growth-600 to-growth-700 rounded-full" />
-              <h2 className="font-display font-bold text-gray-900 text-lg">Domain Performance</h2>
-            </div>
-            <ResponsiveContainer width="100%" height={300}>
-              <RadarChart data={radarData}>
-                <PolarGrid stroke="#d4c4a8" strokeWidth={1.5} />
-                <PolarAngleAxis dataKey="domain" tick={{ fontSize: 12, fontWeight: 600, fill: '#5f4d36' }} />
-                <Radar name="Avg Score" dataKey="score" stroke="#47a447" fill="#47a447" fillOpacity={0.3} strokeWidth={2.5} />
-              </RadarChart>
-            </ResponsiveContainer>
+      {d.totals.formation > 0 && (
+        <Section title="Formation pathway" className="mb-5" subtitle="Formation Profile → Canvas (Formation Mode) → Founding Blueprint → Leadership established → first LQoR">
+          <div className="grid grid-cols-5 gap-3 text-center">
+            {[['Formation profile', fs.profile], ['Designing on Canvas', fs.designing], ['Blueprint approved', fs.blueprint], ['Leadership established', fs.established], ['First LQoR approved', fs.baseline]].map(([l, v]) => (
+              <div key={l} className="rounded-xl bg-purple-50 border border-purple-100 p-3"><p className="text-2xl font-bold text-purple-800">{v}</p><p className="text-xs text-purple-900">{l}</p></div>
+            ))}
           </div>
-
-          <div className="card p-7 animate-slide-up" style={{ animationDelay: '300ms' }}>
-            <div className="flex items-center gap-2 mb-5">
-              <div className="w-1 h-6 bg-gradient-to-b from-growth-600 to-growth-700 rounded-full" />
-              <h2 className="font-display font-bold text-gray-900 text-lg">Average Score by Domain</h2>
-            </div>
-            <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={barData} margin={{ left: -20 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e8dfd0" />
-                <XAxis dataKey="name" tick={{ fontSize: 11, fontWeight: 600, fill: '#5f4d36' }} />
-                <YAxis domain={[0, 4]} tick={{ fontSize: 11, fontWeight: 600, fill: '#5f4d36' }} />
-                <Tooltip 
-                  contentStyle={{ 
-                    backgroundColor: 'rgba(255, 255, 255, 0.95)', 
-                    border: '2px solid #d4c4a8', 
-                    borderRadius: '12px',
-                    boxShadow: '0 4px 16px rgba(0, 0, 0, 0.1)'
-                  }} 
-                />
-                <Bar dataKey="score" fill="url(#barGradient)" radius={[8, 8, 0, 0]} />
-                <defs>
-                  <linearGradient id="barGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#47a447" />
-                    <stop offset="100%" stopColor="#6bc06b" />
-                  </linearGradient>
-                </defs>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
+        </Section>
       )}
 
-      {/* Recent Assessments */}
-      {summary?.recentAssessments?.length > 0 && (
-        <div className="card animate-slide-up" style={{ animationDelay: '350ms' }}>
-          <div className="p-6 border-b border-earth-100/50 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="w-1 h-6 bg-gradient-to-b from-growth-600 to-growth-700 rounded-full" />
-              <h2 className="font-display font-bold text-gray-900 text-lg">Recent Assessments</h2>
-            </div>
-            <Link to="/assessments" className="text-sm text-growth-600 hover:text-growth-700 font-semibold hover:underline transition-colors flex items-center gap-1">
-              View all <TrendingUp size={14} />
-            </Link>
-          </div>
-          <div className="divide-y divide-earth-100/50">
-            {summary.recentAssessments.map((a, idx) => (
-              <div key={a.id} className="p-5 flex items-center justify-between hover:bg-earth-50/30 transition-colors group" style={{ animationDelay: `${400 + idx * 50}ms` }}>
-                <div>
-                  <p className="font-semibold text-gray-900 text-sm group-hover:text-growth-700 transition-colors">{a.association?.name}</p>
-                  <p className="text-xs text-earth-600 mt-1 font-medium">{a.assessmentRound?.title}</p>
+      <Section title="Association Inclusive Leadership Profiles" className="mb-5" actions={<LightsLegend />}>
+        {d.profiles.length === 0 ? <Empty>No approved assessments yet.</Empty> : (
+          <div className="space-y-4">
+            {d.profiles.map(p => (
+              <div key={p.assessmentId} className="rounded-xl border border-earth-200 p-4">
+                <div className="flex flex-wrap justify-between gap-2 mb-3">
+                  <div>
+                    <Link to={`/associations/${p.association.id}`} className="font-bold text-growth-700 hover:underline">{p.association.name}</Link>
+                    <p className="text-xs text-earth-500">{p.round.title} · <Link className="underline" to={`/assessments/${p.assessmentId}/scorecard`}>scorecard</Link></p>
+                  </div>
+                  <div className="flex items-center gap-2"><BandBadge band={p.band} stage={p.stage} score={p.totalScore} /><span className="text-xs text-earth-600">Actions {p.actions.completed}/{p.actions.total}</span></div>
                 </div>
-                <div className="flex items-center gap-4">
-                  {a.overallScore != null && (
-                    <div className="text-right">
-                      <span className="text-lg font-display font-bold text-gray-900">{a.overallScore.toFixed(2)}</span>
-                      <p className="text-xs text-earth-500 font-medium">Score</p>
-                    </div>
-                  )}
-                  <StatusBadge status={a.status} />
-                  <Link to={`/assessments/${a.id}/scorecard`} className="text-xs text-growth-600 hover:text-growth-700 font-semibold hover:underline transition-colors">
-                    View →
-                  </Link>
+                <div className="grid lg:grid-cols-[1fr_300px] gap-4">
+                  <Lights scorecard={p.scorecard} compact />
+                  <div className="text-sm">
+                    <p className="font-semibold mb-1">Canvas priorities</p>
+                    {p.priorities.length === 0 ? <p className="text-earth-500 text-xs">No open findings.</p> : <ol className="list-decimal pl-5 text-xs space-y-0.5">{p.priorities.map(x => <li key={x.no}>{x.no}. {x.title} <span className="text-earth-500">({x.count})</span></li>)}</ol>}
+                    {p.primaryPriority && <p className="text-xs mt-2">Primary intervention priority: <b>{p.primaryPriority}</b></p>}
+                  </div>
                 </div>
               </div>
             ))}
           </div>
-        </div>
-      )}
-    </div>
-  );
-}
+        )}
+      </Section>
 
-function PageLoader() {
-  return (
-    <div className="p-8 space-y-8 max-w-[1600px] mx-auto">
-      <div className="space-y-3 animate-pulse">
-        <div className="h-8 bg-gradient-to-r from-earth-200 to-earth-100 rounded-xl w-48" />
-        <div className="h-4 bg-gradient-to-r from-earth-200 to-earth-100 rounded-lg w-64" />
-      </div>
-      <div className="grid grid-cols-5 gap-5">
-        {[...Array(5)].map((_, i) => (
-          <div key={i} className="h-32 bg-gradient-to-br from-earth-100 to-earth-50 rounded-2xl animate-pulse" style={{ animationDelay: `${i * 100}ms` }} />
-        ))}
+      <div className="grid lg:grid-cols-3 gap-5">
+        <Section title="Active rounds">
+          {d.rounds.length === 0 ? <p className="text-sm text-earth-500">None.</p> : d.rounds.map(r => (
+            <div key={r.id} className="text-sm py-1.5 border-b border-earth-100 last:border-0"><p className="font-semibold">{r.title}</p><p className="text-xs text-earth-500">Ends {format(new Date(r.endDate), 'd MMM yyyy')} · {r._count.lqorAssessments}/{r._count.participants} started</p></div>
+          ))}
+        </Section>
+        <Section title="Recent assessments">
+          {d.recent.map(a => (
+            <Link key={a.id} to={`/assessments/${a.id}`} className="flex justify-between items-center text-sm py-1.5 border-b border-earth-100 last:border-0 hover:text-growth-700">
+              <span>{a.association.name}<span className="block text-xs text-earth-500">{a.round.title}</span></span><StatusBadge status={a.status} />
+            </Link>
+          ))}
+        </Section>
+        <Section title="Notifications" actions={<Link className="text-xs text-growth-700" to="/notifications">All</Link>}>
+          {d.notifications.length === 0 ? <p className="text-sm text-earth-500">No notifications.</p> : d.notifications.map(n => (
+            <div key={n.id} className="text-sm py-1.5 border-b border-earth-100 last:border-0"><p className={n.isRead ? '' : 'font-semibold'}>{n.title}</p><p className="text-xs text-earth-600">{n.message}</p></div>
+          ))}
+        </Section>
       </div>
     </div>
   );

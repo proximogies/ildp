@@ -1,124 +1,125 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
+import { format } from 'date-fns';
+import { LayoutGrid, Printer, FileText } from 'lucide-react';
 import api from '../lib/api.js';
-import { RadarChart, Radar, PolarGrid, PolarAngleAxis, ResponsiveContainer, Tooltip } from 'recharts';
-import { ArrowLeft, TrendingUp, TrendingDown, Minus } from 'lucide-react';
-
-const BAND_COLORS = { Weak: 'text-red-600 bg-red-50', Emerging: 'text-orange-600 bg-orange-50', Functional: 'text-yellow-600 bg-yellow-50', Strong: 'text-green-600 bg-green-50' };
+import { useInstrument, errorMessage } from '../lib/instrument.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { PageHeader, Section, Alert, Loader } from '../components/ui.jsx';
+import StatusBadge from '../components/StatusBadge.jsx';
+import { BandBadge, DomainChart, Pyramid, StructuralView, Table8View, Table9View, ProfileView, Lights, LightsLegend } from '../components/ilm.jsx';
+import { DesignComparison } from './BlueprintPage.jsx';
 
 export default function ScorecardPage() {
   const { id } = useParams();
-  const [scorecard, setScorecard] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const instrument = useInstrument();
+  const { user } = useAuth();
+  const [a, setA] = useState(null);
+  const [comparison, setComparison] = useState(null);
+  const [error, setError] = useState('');
 
-  useEffect(() => {
-    api.get(`/scores/scorecard/${id}`).then(r => setScorecard(r.data.data)).finally(() => setLoading(false));
-  }, [id]);
+  const load = useCallback(() => api.get(`/assessments/${id}`).then(r => {
+    const x = r.data.data;
+    setA(x);
+    if (x.blueprint) api.get(`/associations/${x.associationId}/blueprints/${x.blueprint.id}`).then(b => setComparison(b.data.data.comparison)).catch(() => {});
+  }).catch(e => setError(errorMessage(e))), [id]);
+  useEffect(() => { load(); }, [load]);
 
-  if (loading) return <div className="p-6 animate-pulse"><div className="h-8 bg-gray-200 rounded w-64" /></div>;
-  if (!scorecard) return <div className="p-6 text-gray-500">Scorecard not available.</div>;
-
-  const radarData = scorecard.domainScores.map(d => ({
-    domain: d.domain?.code,
-    score: parseFloat((d.score || 0).toFixed(2)),
-    fullMark: 4,
-  }));
-
-  const bandStyle = BAND_COLORS[scorecard.scoreBand?.name] || 'text-gray-600 bg-gray-50';
+  if (error) return <div className="p-4 sm:p-6 lg:p-8"><Alert>{error}</Alert></div>;
+  if (!a || !instrument) return <Loader />;
+  if (!a.result) {
+    return (
+      <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto">
+        <PageHeader back={{ to: `/assessments/${id}`, label: 'Assessment' }} title={`Scorecard — ${a.association.name}`} />
+        <Alert kind="info">Scores are generated when the reviewer approves the assessment. Current status: {a.status}.</Alert>
+      </div>
+    );
+  }
+  const r = a.result;
+  const t7 = instrument.table7[r.rbetStage];
+  const band = instrument.bands.find(b => b.band === r.band);
+  const saveAgreed = async text => { await api.put(`/assessments/${id}/agreed-actions`, { agreedActions: text }); load(); };
 
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6">
-      <Link to="/assessments" className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700">
-        <ArrowLeft size={14} /> Back to Assessments
-      </Link>
-
-      {/* Header */}
-      <div className="card p-6">
-        <div className="flex items-start justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">{scorecard.association?.name}</h1>
-            <p className="text-gray-500 text-sm mt-1">{scorecard.round?.title}</p>
-          </div>
-          <div className="text-right">
-            <p className="text-4xl font-bold text-gray-900">{scorecard.overallScore?.toFixed(2) ?? '—'}</p>
-            <p className="text-sm text-gray-500">out of 4.0</p>
-            {scorecard.scoreBand && (
-              <span className={`badge mt-2 ${bandStyle}`}>{scorecard.scoreBand.name}</span>
-            )}
-          </div>
+    <div className="p-4 sm:p-6 lg:p-8 max-w-[1200px] mx-auto print:p-0">
+      <PageHeader
+        back={{ to: `/associations/${a.associationId}`, label: a.association.name }}
+        eyebrow={`LQoR Scorecard · ${a.round.title} · approved ${a.approvedAt ? format(new Date(a.approvedAt), 'd MMM yyyy') : ''} · version ${r.version}`}
+        title={a.association.name}
+        actions={<>
+          <BandBadge band={r.band} stage={r.rbetStage} score={r.totalScore} />
+          <Link className="btn-primary print:hidden" to={`/associations/${a.associationId}/canvas`}><LayoutGrid size={15} /> Open Canvas</Link>
+          <Link className="btn-secondary print:hidden" to={`/assessments/${id}`}><FileText size={15} /> Full record</Link>
+          <button className="btn-secondary print:hidden" onClick={() => window.print()}><Printer size={15} /></button>
+        </>}
+      />
+      <div className="space-y-5">
+        <div className="grid md:grid-cols-4 gap-4">
+          <div className="stat-card"><p className="text-4xl font-display font-bold">{r.totalScore}<span className="text-lg text-earth-500">/100</span></p><p className="text-sm text-earth-600 font-semibold">Total quality of representation</p></div>
+          <div className="stat-card"><p className="text-2xl font-display font-bold">{r.band}</p><p className="text-sm text-earth-600">{band?.qor}</p></div>
+          <div className="stat-card"><p className="text-2xl font-display font-bold">{r.rbetStage}</p><p className="text-sm text-earth-600">RBET stage</p></div>
+          <div className="stat-card"><p className="text-lg font-display font-bold">{r.primaryPriority || '—'}</p><p className="text-sm text-earth-600">Primary intervention priority</p></div>
         </div>
-        {scorecard.scoreBand?.interpretationText && (
-          <p className="mt-4 text-sm text-gray-600 bg-gray-50 rounded-lg p-3">{scorecard.scoreBand.interpretationText}</p>
+
+        <Section title="Domain scores (Table 5)">
+          <DomainChart domainScores={r.domainScores} />
+        </Section>
+
+        <Section title="Leadership hierarchy (top echelon → lowest level)"><Pyramid hierarchy={r.structural.hierarchy} /></Section>
+        <Section title="Structural assessment"><StructuralView s={r.structural} /></Section>
+
+        <Section title={`Interpretation (Tables 6 & 7): ${r.band} · ${r.rbetStage}`}>
+          <p className="text-sm mb-3">{band?.description}</p>
+          {t7 && (
+            <div className="grid md:grid-cols-2 gap-4 text-sm">
+              <div><p className="font-semibold mb-1">Description</p><ul className="list-disc pl-5 space-y-0.5">{t7.description.map(x => <li key={x}>{x}</li>)}</ul></div>
+              <div><p className="font-semibold mb-1">Signs</p><ul className="list-disc pl-5 space-y-0.5">{t7.signs.map(x => <li key={x}>{x}</li>)}</ul></div>
+              <p className="md:col-span-2 font-medium">{t7.interpretation}</p>
+            </div>
+          )}
+        </Section>
+
+        <Section title="Table 8: Structural assessment and LQoR combined interpretation">
+          <Table8View combined={r.combinedInterpretation} table8={instrument.table8} />
+        </Section>
+
+        <Section title="Table 9: Summary results">
+          <Table9View result={r} editable={a.permissions.staff || a.assignedToId === user?.id} onSaveAgreed={saveAgreed} />
+        </Section>
+
+        <Section title="Inclusive Leadership Profile">
+          <ProfileView profile={r.inclusionProfile} />
+        </Section>
+
+        <Section title="Inclusion scorecard">
+          <Lights scorecard={r.scorecard} />
+          <div className="mt-3"><LightsLegend /></div>
+        </Section>
+
+        <Section title={`Automatic diagnosis → Canvas (${a.diagnoses.length})`} actions={<Link className="btn-secondary text-xs print:hidden" to={`/associations/${a.associationId}/canvas`}>Work on these in the Canvas</Link>}>
+          {a.diagnoses.length === 0 ? <p className="text-sm text-earth-600">No rule was triggered.</p> : (
+            <table className="w-full text-sm">
+              <thead className="text-left text-earth-600 border-b"><tr><th className="py-2">Finding</th><th>Source</th><th>Canvas module(s)</th><th>Status</th></tr></thead>
+              <tbody>
+                {a.diagnoses.map(d => (
+                  <tr key={d.id} className="border-b border-earth-100 align-top">
+                    <td className="py-2 pr-3"><p className="font-medium">{d.finding}</p><ul className="text-xs text-earth-600 list-disc pl-4 mt-1">{d.recommendations.map(x => <li key={x.id}>{x.decision === 'amended' ? x.amendedText : x.text} <span className="capitalize">({x.decision})</span></li>)}</ul></td>
+                    <td className="text-xs pr-3">{d.sourceIndicator}<br /><span className="text-earth-500">rule {d.ruleCode} v{d.ruleVersion}</span></td>
+                    <td className="text-xs">{d.canvasModules.map(n => `${n}. ${instrument.modules.find(m => m.no === n)?.title}`).join(', ')}</td>
+                    <td><StatusBadge status={d.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Section>
+
+        {a.blueprint && (
+          <Section title={`Design intent → actual (Founding Blueprint v${a.blueprint.version})`}>
+            {comparison ? <DesignComparison c={comparison} /> : <p className="text-sm text-earth-600">Loading comparison…</p>}
+          </Section>
         )}
       </div>
-
-      {/* Radar + Domain table */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="card p-6">
-          <h2 className="font-semibold text-gray-900 mb-4">Domain Performance</h2>
-          <ResponsiveContainer width="100%" height={280}>
-            <RadarChart data={radarData}>
-              <PolarGrid />
-              <PolarAngleAxis dataKey="domain" tick={{ fontSize: 11 }} />
-              <Radar dataKey="score" stroke="#16a34a" fill="#16a34a" fillOpacity={0.3} />
-              <Tooltip />
-            </RadarChart>
-          </ResponsiveContainer>
-        </div>
-
-        <div className="card overflow-hidden">
-          <div className="p-4 border-b border-gray-100">
-            <h2 className="font-semibold text-gray-900">Domain Scores</h2>
-          </div>
-          <div className="divide-y divide-gray-100">
-            {scorecard.domainScores.map(d => {
-              const pct = ((d.score / 4) * 100).toFixed(0);
-              const bandColor = d.band ? BAND_COLORS[d.band.name] : 'text-gray-500 bg-gray-50';
-              return (
-                <div key={d.domain?.id} className="px-4 py-3">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-sm text-gray-700">{d.domain?.code} – {d.domain?.title}</span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-gray-900">{d.score?.toFixed(2)}</span>
-                      {d.band && <span className={`badge text-xs ${bandColor}`}>{d.band.name}</span>}
-                    </div>
-                  </div>
-                  <div className="w-full bg-gray-100 rounded-full h-1.5">
-                    <div className="bg-primary-500 h-1.5 rounded-full" style={{ width: `${pct}%` }} />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Strengths & Gaps */}
-      <div className="grid grid-cols-2 gap-6">
-        <div className="card p-5">
-          <h3 className="font-semibold text-green-700 flex items-center gap-2 mb-3"><TrendingUp size={16} /> Strengths</h3>
-          {scorecard.strengths?.length ? (
-            <ul className="space-y-1.5">
-              {scorecard.strengths.map(s => <li key={s} className="text-sm text-gray-700 flex items-start gap-2"><span className="text-green-500 mt-0.5">✓</span>{s}</li>)}
-            </ul>
-          ) : <p className="text-sm text-gray-400">No strong domains yet.</p>}
-        </div>
-        <div className="card p-5">
-          <h3 className="font-semibold text-red-700 flex items-center gap-2 mb-3"><TrendingDown size={16} /> Priority Gaps</h3>
-          {scorecard.gaps?.length ? (
-            <ul className="space-y-1.5">
-              {scorecard.gaps.map(g => <li key={g} className="text-sm text-gray-700 flex items-start gap-2"><span className="text-red-500 mt-0.5">!</span>{g}</li>)}
-            </ul>
-          ) : <p className="text-sm text-gray-400">No critical gaps identified.</p>}
-        </div>
-      </div>
-
-      {scorecard.openActionPlans > 0 && (
-        <div className="card p-4 flex items-center justify-between bg-amber-50 border-amber-200">
-          <p className="text-sm text-amber-800">{scorecard.openActionPlans} open action plan(s) linked to this assessment.</p>
-          <Link to="/action-plans" className="text-sm text-amber-700 font-medium hover:underline">View Plans →</Link>
-        </div>
-      )}
     </div>
   );
 }

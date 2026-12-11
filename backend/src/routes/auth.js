@@ -5,12 +5,13 @@ import { v4 as uuidv4 } from 'uuid';
 import { body, validationResult } from 'express-validator';
 import { prisma } from '../lib/prisma.js';
 import { authenticate } from '../middleware/auth.js';
+import { loginLimiter, passwordLimiter } from '../middleware/rateLimit.js';
 import { sendPasswordResetEmail } from '../services/emailService.js';
 
 const router = Router();
 
 // POST /api/auth/login
-router.post('/login', [
+router.post('/login', loginLimiter, [
   body('email').isEmail(),
   body('password').notEmpty(),
 ], async (req, res) => {
@@ -127,7 +128,7 @@ router.get('/invite-info', async (req, res) => {
 });
 
 // POST /api/auth/forgot-password
-router.post('/forgot-password', [body('email').isEmail()], async (req, res) => {
+router.post('/forgot-password', passwordLimiter, [body('email').isEmail()], async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
 
@@ -158,7 +159,7 @@ router.post('/forgot-password', [body('email').isEmail()], async (req, res) => {
 });
 
 // POST /api/auth/reset-password
-router.post('/reset-password', [
+router.post('/reset-password', passwordLimiter, [
   body('token').notEmpty().withMessage('Reset token required'),
   body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
 ], async (req, res) => {

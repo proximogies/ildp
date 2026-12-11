@@ -1,25 +1,36 @@
-import { Outlet, NavLink, useNavigate } from 'react-router-dom';
+import { useEffect, useState, Suspense } from 'react';
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import {
-  LayoutDashboard, Building2, ClipboardList, FileText,
-  BarChart3, CheckSquare, Bell, Users, LogOut, Sprout
+  LayoutDashboard, Building2, ClipboardList, FileText, ShieldCheck, SlidersHorizontal,
+  BarChart3, CheckSquare, Bell, Users, LogOut, Sprout, History, Menu, X
 } from 'lucide-react';
+import { Loader } from './ui.jsx';
 import clsx from 'clsx';
 
+// Navigation follows the workflow: Setup → Rounds → LQoR → Review → Canvas/Action Plan → Reports
+const STAFF = ['super_admin', 'program_manager'];
+const REVIEW = ['super_admin', 'program_manager', 'reviewer'];
 const navItems = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/associations', label: 'Associations', icon: Building2 },
   { to: '/assessment-rounds', label: 'Assessment Rounds', icon: ClipboardList },
-  { to: '/assessments', label: 'Assessments', icon: FileText },
+  { to: '/assessments', label: 'LQoR Assessments', icon: FileText },
+  { to: '/review', label: 'Review Queue', icon: ShieldCheck, roles: REVIEW },
   { to: '/action-plans', label: 'Action Plans', icon: CheckSquare },
   { to: '/reports', label: 'Reports', icon: BarChart3 },
+  { to: '/settings/rules', label: 'Diagnosis Rules', icon: SlidersHorizontal, roles: STAFF },
+  { to: '/settings/audit', label: 'Audit Log', icon: History, roles: STAFF },
   { to: '/notifications', label: 'Notifications', icon: Bell },
-  { to: '/users', label: 'Users', icon: Users, adminOnly: true },
+  { to: '/users', label: 'Users', icon: Users, roles: ['super_admin'] },
 ];
 
 export default function Layout() {
   const { user, logout, hasRole } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setOpen(false); }, [location.pathname]);
 
   const handleLogout = async () => {
     await logout();
@@ -27,9 +38,18 @@ export default function Layout() {
   };
 
   return (
-    <div className="flex h-screen bg-gradient-to-br from-earth-50 via-white to-growth-50/30 overflow-hidden">
+    <div className="flex h-screen bg-gradient-to-br from-earth-50 via-white to-growth-50/30 overflow-hidden print:block print:h-auto print:overflow-visible">
+      {/* Mobile top bar */}
+      <div className="lg:hidden fixed top-0 inset-x-0 z-30 h-14 bg-white/95 backdrop-blur border-b border-earth-100 flex items-center gap-3 px-4 print:hidden">
+        <button onClick={() => setOpen(true)} className="p-2 -ml-2 rounded-lg hover:bg-earth-50" aria-label="Open menu"><Menu size={20} /></button>
+        <Sprout className="text-growth-700" size={20} />
+        <span className="font-display font-bold">ILMDP</span>
+      </div>
+      {open && <div className="lg:hidden fixed inset-0 bg-black/30 z-40" onClick={() => setOpen(false)} />}
       {/* Sidebar */}
-      <aside className="w-72 bg-white/80 backdrop-blur-xl border-r border-earth-100/50 flex flex-col shadow-soft">
+      <aside className={clsx('w-72 bg-white lg:bg-white/80 backdrop-blur-xl border-r border-earth-100/50 flex flex-col shadow-soft print:hidden',
+        'fixed inset-y-0 left-0 z-50 transition-transform lg:static lg:translate-x-0', open ? 'translate-x-0' : '-translate-x-full')}>
+        <button onClick={() => setOpen(false)} className="lg:hidden absolute top-4 right-3 p-2 rounded-lg hover:bg-earth-50" aria-label="Close menu"><X size={18} /></button>
         {/* Logo */}
         <div className="p-6 border-b border-earth-100/50">
           <div className="flex items-center gap-3 group">
@@ -37,8 +57,8 @@ export default function Layout() {
               <Sprout className="text-white" size={22} strokeWidth={2.5} />
             </div>
             <div>
-              <p className="font-display font-bold text-gray-900 text-base leading-tight tracking-tight">ILDP</p>
-              <p className="text-xs text-earth-600 font-medium mt-0.5">Inclusive Leadership</p>
+              <p className="font-display font-bold text-gray-900 text-base leading-tight tracking-tight">ILMDP</p>
+              <p className="text-xs text-earth-600 font-medium mt-0.5">Inclusive Leadership Model</p>
             </div>
           </div>
         </div>
@@ -46,7 +66,7 @@ export default function Layout() {
         {/* Nav */}
         <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           {navItems.map((item, idx) => {
-            if (item.adminOnly && !hasRole('super_admin') && !hasRole('program_manager')) return null;
+            if (item.roles && !item.roles.some(r => hasRole(r))) return null;
             return (
               <NavLink
                 key={item.to}
@@ -77,7 +97,7 @@ export default function Layout() {
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-gray-900 truncate">{user?.firstName} {user?.lastName}</p>
-              <p className="text-xs text-earth-600 truncate capitalize font-medium">{user?.roles?.[0]?.replace('_', ' ')}</p>
+              <p className="text-xs text-earth-600 truncate capitalize font-medium">{user?.roles?.map(r => r.replace(/_/g, ' ')).join(', ')}</p>
             </div>
           </div>
           <button 
@@ -91,9 +111,9 @@ export default function Layout() {
       </aside>
 
       {/* Main content */}
-      <main className="flex-1 overflow-y-auto">
+      <main className="flex-1 overflow-y-auto pt-14 lg:pt-0 print:pt-0 print:overflow-visible">
         <div className="min-h-full">
-          <Outlet />
+          <Suspense fallback={<Loader />}><Outlet /></Suspense>
         </div>
       </main>
     </div>

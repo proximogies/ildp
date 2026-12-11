@@ -11,36 +11,42 @@ datasource db {
 // ─── AUTH & USERS ────────────────────────────────────────────────────────────
 
 model User {
-  id            String    @id @default(uuid())
-  firstName     String
-  lastName      String
-  email         String    @unique
-  phone         String?
-  passwordHash  String
-  status        UserStatus @default(invited)
-  inviteToken   String?   @unique
-  inviteExpiry  DateTime?
-  resetToken    String?   @unique
-  resetExpiry   DateTime?
-  lastLoginAt   DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  deletedAt     DateTime?
+  id           String     @id @default(uuid())
+  firstName    String
+  lastName     String
+  email        String     @unique
+  phone        String?
+  passwordHash String
+  status       UserStatus @default(invited)
+  inviteToken  String?    @unique
+  inviteExpiry DateTime?
+  resetToken   String?    @unique
+  resetExpiry  DateTime?
+  lastLoginAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  deletedAt    DateTime?
 
-  userRoles           UserRole[]
-  createdAssociations Association[]       @relation("CreatedBy")
-  assignedAssessments Assessment[]        @relation("AssignedTo")
-  submittedAssessments Assessment[]       @relation("SubmittedBy")
-  reviewedAssessments Assessment[]        @relation("ReviewedBy")
-  responses           AssessmentResponse[]
-  actionPlans         ActionPlan[]        @relation("AssignedTo")
-  createdActionPlans  ActionPlan[]        @relation("CreatedBy")
-  actionPlanUpdates   ActionPlanUpdate[]
-  uploadedFiles       UploadedFile[]
-  reports             Report[]
-  notifications       Notification[]
-  auditLogs           AuditLog[]
-  createdRounds       AssessmentRound[]
+  userRoles              UserRole[]
+  createdAssociations    Association[]        @relation("CreatedBy")
+  assignedAssessments    Assessment[]         @relation("AssignedTo")
+  submittedAssessments   Assessment[]         @relation("SubmittedBy")
+  reviewedAssessments    Assessment[]         @relation("ReviewedBy")
+  responses              AssessmentResponse[]
+  actionPlans            ActionPlan[]         @relation("AssignedTo")
+  createdActionPlans     ActionPlan[]         @relation("CreatedBy")
+  actionPlanUpdates      ActionPlanUpdate[]
+  uploadedFiles          UploadedFile[]
+  reports                Report[]
+  notifications          Notification[]
+  auditLogs              AuditLog[]
+  createdRounds          AssessmentRound[]
+  // GY-ILM
+  associationMemberships AssociationMember[]
+  facilitatedRounds      RoundParticipant[]
+  lqorAssigned           LqorAssessment[]     @relation("LqorAssignedTo")
+  lqorReviews            AssessmentReview[]
+  canvasContributions    CanvasContribution[]
 
   @@map("users")
 }
@@ -125,13 +131,28 @@ model Association {
   updatedAt          DateTime  @updatedAt
   deletedAt          DateTime?
 
-  createdBy          User?               @relation("CreatedBy", fields: [createdById], references: [id])
+  createdBy          User?                @relation("CreatedBy", fields: [createdById], references: [id])
   contacts           AssociationContact[]
   membershipProfiles MembershipProfile[]
   leadershipProfiles LeadershipProfile[]
   assessments        Assessment[]
   actionPlans        ActionPlan[]
   reports            Report[]
+
+  // GY-ILM
+  associationType           String?
+  entryPathway              EntryPathway             @default(existing)
+  leadershipEstablishedAt   DateTime?
+  leadershipEstablishedById String?
+  leadershipEstablishedNote String?
+  registration              AssociationRegistration?
+  members                   AssociationMember[]
+  roundParticipations       RoundParticipant[]
+  lqorAssessments           LqorAssessment[]
+  formationProfile          FormationProfile?
+  canvasPlan                CanvasPlan?
+  blueprints                FoundingBlueprint[]
+  diagnoses                 Diagnosis[]
 
   @@map("associations")
 }
@@ -190,18 +211,23 @@ model LeadershipProfile {
 // ─── ASSESSMENT ROUNDS ───────────────────────────────────────────────────────
 
 model AssessmentRound {
-  id          String              @id @default(uuid())
+  id          String                @id @default(uuid())
   title       String
   description String?
   startDate   DateTime
   endDate     DateTime
   status      AssessmentRoundStatus @default(draft)
   createdById String?
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
 
-  createdBy   User?        @relation(fields: [createdById], references: [id])
-  assessments Assessment[]
+  createdBy       User?              @relation(fields: [createdById], references: [id])
+  assessments     Assessment[]
+  // GY-ILM
+  period          String?
+  roundType       RoundType          @default(baseline)
+  participants    RoundParticipant[]
+  lqorAssessments LqorAssessment[]
 
   @@map("assessment_rounds")
 }
@@ -275,10 +301,10 @@ model AssessmentDomain {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  indicators  DomainIndicator[]
-  responses   AssessmentResponse[]
-  scores      AssessmentScore[]
-  actionPlans ActionPlan[]
+  indicators      DomainIndicator[]
+  responses       AssessmentResponse[]
+  scores          AssessmentScore[]
+  actionPlans     ActionPlan[]
   recommendations Recommendation[]
 
   @@map("assessment_domains")
@@ -365,11 +391,11 @@ model AssessmentResponse {
   enteredAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  assessment Assessment        @relation(fields: [assessmentId], references: [id])
-  domain     AssessmentDomain  @relation(fields: [domainId], references: [id])
-  indicator  DomainIndicator   @relation(fields: [indicatorId], references: [id])
-  question   IndicatorQuestion @relation(fields: [questionId], references: [id])
-  enteredBy  User?             @relation(fields: [enteredById], references: [id])
+  assessment Assessment         @relation(fields: [assessmentId], references: [id])
+  domain     AssessmentDomain   @relation(fields: [domainId], references: [id])
+  indicator  DomainIndicator    @relation(fields: [indicatorId], references: [id])
+  question   IndicatorQuestion  @relation(fields: [questionId], references: [id])
+  enteredBy  User?              @relation(fields: [enteredById], references: [id])
   evidence   ResponseEvidence[]
 
   @@unique([assessmentId, questionId])
@@ -377,18 +403,22 @@ model AssessmentResponse {
 }
 
 model UploadedFile {
-  id          String   @id @default(uuid())
-  fileName    String
-  filePath    String
-  fileType    String
-  fileSize    Int
+  id           String   @id @default(uuid())
+  fileName     String
+  filePath     String
+  fileType     String
+  fileSize     Int
   uploadedById String?
-  uploadedAt  DateTime @default(now())
-  storageDisk String   @default("local")
-  checksum    String?
+  uploadedAt   DateTime @default(now())
+  storageDisk  String   @default("local")
+  checksum     String?
 
   uploadedBy User?              @relation(fields: [uploadedById], references: [id])
   evidence   ResponseEvidence[]
+  links      EvidenceLink[]
+  // Evidence bytes are stored in the database (storageDisk = "database") so they survive
+  // redeploys on hosts with ephemeral disks.
+  content    Bytes?
 
   @@map("uploaded_files")
 }
@@ -425,21 +455,21 @@ model ScoreBand {
 }
 
 model AssessmentScore {
-  id             String     @id @default(uuid())
-  assessmentId   String
-  domainId       String?
-  indicatorId    String?
-  scoreLevel     ScoreLevel
-  rawScore       Float
+  id              String     @id @default(uuid())
+  assessmentId    String
+  domainId        String?
+  indicatorId     String?
+  scoreLevel      ScoreLevel
+  rawScore        Float
   normalizedScore Float?
-  weightedScore  Float?
-  scoreBandId    String?
-  calculatedAt   DateTime   @default(now())
+  weightedScore   Float?
+  scoreBandId     String?
+  calculatedAt    DateTime   @default(now())
 
-  assessment  Assessment        @relation(fields: [assessmentId], references: [id])
-  domain      AssessmentDomain? @relation(fields: [domainId], references: [id])
-  indicator   DomainIndicator?  @relation(fields: [indicatorId], references: [id])
-  scoreBand   ScoreBand?        @relation(fields: [scoreBandId], references: [id])
+  assessment Assessment        @relation(fields: [assessmentId], references: [id])
+  domain     AssessmentDomain? @relation(fields: [domainId], references: [id])
+  indicator  DomainIndicator?  @relation(fields: [indicatorId], references: [id])
+  scoreBand  ScoreBand?        @relation(fields: [scoreBandId], references: [id])
 
   @@map("assessment_scores")
 }
@@ -489,14 +519,39 @@ model ActionPlan {
   updatedAt        DateTime         @updatedAt
   completedAt      DateTime?
 
-  assessment     Assessment?      @relation(fields: [assessmentId], references: [id])
-  association    Association      @relation(fields: [associationId], references: [id])
-  domain         AssessmentDomain? @relation(fields: [domainId], references: [id])
-  indicator      DomainIndicator?  @relation(fields: [indicatorId], references: [id])
-  recommendation Recommendation?  @relation(fields: [recommendationId], references: [id])
-  assignedTo     User?            @relation("AssignedTo", fields: [assignedToId], references: [id])
-  createdBy      User?            @relation("CreatedBy", fields: [createdById], references: [id])
+  assessment     Assessment?        @relation(fields: [assessmentId], references: [id])
+  association    Association        @relation(fields: [associationId], references: [id])
+  domain         AssessmentDomain?  @relation(fields: [domainId], references: [id])
+  indicator      DomainIndicator?   @relation(fields: [indicatorId], references: [id])
+  recommendation Recommendation?    @relation(fields: [recommendationId], references: [id])
+  assignedTo     User?              @relation("AssignedTo", fields: [assignedToId], references: [id])
+  createdBy      User?              @relation("CreatedBy", fields: [createdById], references: [id])
   updates        ActionPlanUpdate[]
+
+  // GY-ILM: every action stays linked to its originating LQoR indicator, Canvas module,
+  // diagnosis, assessment round or founding blueprint.
+  kind                      String    @default("legacy") // founding | improvement | legacy
+  lqorAssessmentId          String?
+  roundId                   String?
+  diagnosisId               String?
+  diagnosisRecommendationId String?
+  blueprintId               String?
+  canvasModuleNo            Int?
+  sourceIndicator           String?
+  gap                       String?
+  responsiblePerson         String?
+  startDate                 DateTime?
+  timeline                  String?
+  indicatorText             String?
+  baseline                  String?
+  target                    String?
+  progressPercent           Int       @default(0)
+  approvedAt                DateTime?
+  approvedById              String?
+
+  lqorAssessment LqorAssessment?    @relation(fields: [lqorAssessmentId], references: [id])
+  diagnosis      Diagnosis?         @relation(fields: [diagnosisId], references: [id])
+  blueprint      FoundingBlueprint? @relation(fields: [blueprintId], references: [id])
 
   @@map("action_plans")
 }
@@ -527,6 +582,9 @@ model ActionPlanUpdate {
 
   actionPlan ActionPlan @relation(fields: [actionPlanId], references: [id])
   updatedBy  User?      @relation(fields: [updatedById], references: [id])
+  // GY-ILM monitoring update: timestamped record of what changed
+  changes    Json?
+  evidence   String?
 
   @@map("action_plan_updates")
 }
@@ -551,16 +609,16 @@ model Report {
 }
 
 model Notification {
-  id           String   @id @default(uuid())
+  id           String    @id @default(uuid())
   userId       String
   title        String
   message      String
   type         String
   relatedModel String?
   relatedId    String?
-  isRead       Boolean  @default(false)
+  isRead       Boolean   @default(false)
   sentAt       DateTime?
-  createdAt    DateTime @default(now())
+  createdAt    DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id])
 
@@ -582,4 +640,501 @@ model AuditLog {
   user User? @relation(fields: [userId], references: [id])
 
   @@map("audit_logs")
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// GY-ILM WORKFLOW (Consolidated Developer Handover v2)
+// DIAGNOSE (LQoR) → DESIGN (ILM Canvas) → IMPROVE (Action Plan + Dashboard)
+// Legacy generic-assessment tables above (assessments, assessment_domains,
+// domain_indicators, indicator_questions, assessment_responses, assessment_scores,
+// score_bands, recommendations) are retained read-only for historical data only.
+// ═════════════════════════════════════════════════════════════════════════════
+
+enum EntryPathway {
+  existing
+  formation
+}
+
+enum RegistrationAnswer {
+  yes
+  no
+  not_yet_registered
+}
+
+enum RoundType {
+  baseline
+  reassessment
+}
+
+enum LqorStatus {
+  draft
+  submitted
+  flagged
+  approved
+}
+
+enum ReviewDecision {
+  approved
+  flagged
+}
+
+enum FormationStatus {
+  planning
+  forming
+  formally_constituted
+  newly_operational
+}
+
+enum CanvasMode {
+  formation
+  existing
+}
+
+enum DiagnosisStatus {
+  open
+  addressed
+  dismissed
+}
+
+enum RecommendationDecision {
+  pending
+  accepted
+  amended
+  rejected
+}
+
+// Registration (Setup step) — must be completed before an assessment can be created.
+model AssociationRegistration {
+  id             String              @id @default(uuid())
+  associationId  String              @unique
+  cacStatus      RegistrationAnswer
+  isSeedProducer Boolean             @default(false)
+  nascStatus     RegistrationAnswer?
+  nascYear       Int?
+  completedById  String?
+  completedAt    DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  association Association @relation(fields: [associationId], references: [id])
+
+  @@map("association_registrations")
+}
+
+// Facilitators and association leaders assigned to an association.
+model AssociationMember {
+  id            String   @id @default(uuid())
+  associationId String
+  userId        String
+  createdAt     DateTime @default(now())
+
+  association Association @relation(fields: [associationId], references: [id])
+  user        User        @relation(fields: [userId], references: [id])
+
+  @@unique([associationId, userId])
+  @@map("association_members")
+}
+
+// Participating associations, assigned facilitator and deadline within a round.
+model RoundParticipant {
+  id            String    @id @default(uuid())
+  roundId       String
+  associationId String
+  facilitatorId String?
+  deadline      DateTime?
+  createdAt     DateTime  @default(now())
+
+  round       AssessmentRound @relation(fields: [roundId], references: [id])
+  association Association     @relation(fields: [associationId], references: [id])
+  facilitator User?           @relation(fields: [facilitatorId], references: [id])
+
+  @@unique([roundId, associationId])
+  @@map("round_participants")
+}
+
+// The assessment is the parent record for Table 1, Table 2, LQoR responses, evidence,
+// calculations, reviewer status and the final result.
+model LqorAssessment {
+  id                   String     @id @default(uuid())
+  associationId        String
+  roundId              String
+  attempt              Int        @default(1)
+  exceptionReason      String?
+  exceptionById        String?
+  assignedToId         String?
+  createdById          String?
+  status               LqorStatus @default(draft)
+  version              Int        @default(1)
+  blueprintId          String?
+  baselineAssessmentId String?
+
+  // Table 1: Association/Cooperative Leadership Profile
+  associationName      String?
+  associationType      String?
+  adultFemaleMembers   Int?
+  adultMaleMembers     Int?
+  youthFemaleMembers   Int?
+  youthMaleMembers     Int?
+  femalePwdMembers     Int?
+  malePwdMembers       Int?
+  adultFemaleLeaders   Int?
+  adultMaleLeaders     Int?
+  youthFemaleLeaders   Int?
+  youthMaleLeaders     Int?
+  selectionMethod      String?
+  selectionMethodOther String?
+  youthAgeMin          Int?
+  youthAgeMax          Int?
+
+  completeness  Float     @default(0)
+  submittedAt   DateTime?
+  submittedById String?
+  approvedAt    DateTime?
+  approvedById  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  association Association            @relation(fields: [associationId], references: [id])
+  round       AssessmentRound        @relation(fields: [roundId], references: [id])
+  assignedTo  User?                  @relation("LqorAssignedTo", fields: [assignedToId], references: [id])
+  blueprint   FoundingBlueprint?     @relation(fields: [blueprintId], references: [id])
+  positions   LeadershipPosition[]
+  responses   LqorResponse[]
+  submissions AssessmentSubmission[]
+  reviews     AssessmentReview[]
+  result      LqorResult?
+  diagnoses   Diagnosis[]
+  actionPlans ActionPlan[]
+
+  @@unique([associationId, roundId, attempt])
+  @@index([roundId])
+  @@map("lqor_assessments")
+}
+
+// Table 2: Leadership Position Register
+model LeadershipPosition {
+  id              String  @id @default(uuid())
+  assessmentId    String
+  sortOrder       Int
+  title           String
+  holderName      String?
+  sex             String?
+  age             Int?
+  isPwd           Boolean @default(false)
+  keyDecisionRole Int
+
+  assessment LqorAssessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+
+  @@map("lqor_leadership_positions")
+}
+
+// Tables 4A–4E: one row per indicator (1–20)
+model LqorResponse {
+  id           String   @id @default(uuid())
+  assessmentId String
+  indicatorNo  Int
+  score        Int?
+  observation  String?
+  enteredById  String?
+  updatedAt    DateTime @updatedAt
+
+  assessment LqorAssessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+
+  @@unique([assessmentId, indicatorNo])
+  @@map("lqor_responses")
+}
+
+// Supporting evidence attached to any GY-ILM record (LQoR indicator, Canvas module,
+// action plan update, blueprint implementation).
+model EvidenceLink {
+  id          String   @id @default(uuid())
+  fileId      String
+  entityType  String
+  entityId    String
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  file UploadedFile @relation(fields: [fileId], references: [id])
+
+  @@index([entityType, entityId])
+  @@map("evidence_links")
+}
+
+// Immutable snapshot of each submission (auditable, version-traceable).
+model AssessmentSubmission {
+  id            String   @id @default(uuid())
+  assessmentId  String
+  version       Int
+  submittedById String?
+  submittedAt   DateTime @default(now())
+  completeness  Float
+  warnings      Json?
+  snapshot      Json
+
+  assessment LqorAssessment @relation(fields: [assessmentId], references: [id])
+
+  @@unique([assessmentId, version])
+  @@map("lqor_submissions")
+}
+
+// Reviewer Approval
+model AssessmentReview {
+  id           String         @id @default(uuid())
+  assessmentId String
+  version      Int
+  reviewerId   String
+  decision     ReviewDecision
+  comments     String?
+  createdAt    DateTime       @default(now())
+
+  assessment LqorAssessment @relation(fields: [assessmentId], references: [id])
+  reviewer   User           @relation(fields: [reviewerId], references: [id])
+
+  @@map("lqor_reviews")
+}
+
+// LQoR Result: raw item scores, domain scores, overall score, RBET band, structural
+// metrics and interpretation outputs stored separately for traceability.
+model LqorResult {
+  id                       String   @id @default(uuid())
+  assessmentId             String   @unique
+  associationId            String
+  roundId                  String
+  instrumentVersion        Int
+  version                  Int
+  itemScores               Json
+  domainA                  Int
+  domainB                  Int
+  domainC                  Int
+  domainD                  Int
+  domainE                  Int
+  domainScores             Json
+  totalScore               Int
+  band                     String
+  rbetStage                String
+  womenPct                 Float?
+  youthPct                 Float?
+  adultWomenPct            Float?
+  pwdPct                   Float?
+  structural               Json
+  structuralCategory       String
+  combinedInterpretation   Json
+  table9                   Json
+  inclusionProfile         Json
+  scorecard                Json
+  lacksMeaningfulInfluence Boolean
+  mainImprovementArea      String?
+  primaryPriority          String?
+  agreedActions            String?
+  calculatedAt             DateTime @default(now())
+
+  assessment LqorAssessment @relation(fields: [assessmentId], references: [id])
+
+  @@index([roundId])
+  @@index([associationId])
+  @@map("lqor_results")
+}
+
+// Configurable IF/THEN rules (versioned).
+model DiagnosisRule {
+  id              String   @id @default(uuid())
+  code            String
+  version         Int      @default(1)
+  name            String
+  triggerType     String
+  config          Json
+  finding         String
+  canvasModules   Int[]
+  recommendations String[]
+  isActive        Boolean  @default(true)
+  createdById     String?
+  createdAt       DateTime @default(now())
+
+  diagnoses Diagnosis[]
+
+  @@unique([code, version])
+  @@map("ilm_diagnosis_rules")
+}
+
+// Each triggered diagnosis retains its source indicator, assessment round, evidence,
+// affected Canvas module(s) and status.
+model Diagnosis {
+  id              String          @id @default(uuid())
+  associationId   String
+  assessmentId    String?
+  roundId         String?
+  ruleId          String?
+  ruleCode        String
+  ruleVersion     Int
+  source          String          @default("rule") // rule | manual
+  sourceIndicator String
+  finding         String
+  canvasModules   Int[]
+  evidence        Json?
+  status          DiagnosisStatus @default(open)
+  statusNote      String?
+  createdById     String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  association     Association               @relation(fields: [associationId], references: [id])
+  assessment      LqorAssessment?           @relation(fields: [assessmentId], references: [id])
+  rule            DiagnosisRule?            @relation(fields: [ruleId], references: [id])
+  recommendations DiagnosisRecommendation[]
+  actionPlans     ActionPlan[]
+
+  @@index([associationId])
+  @@map("ilm_diagnoses")
+}
+
+model DiagnosisRecommendation {
+  id           String                 @id @default(uuid())
+  diagnosisId  String
+  text         String
+  ruleVersion  Int
+  decision     RecommendationDecision @default(pending)
+  amendedText  String?
+  decisionNote String?
+  decidedById  String?
+  decidedAt    DateTime?
+
+  diagnosis Diagnosis @relation(fields: [diagnosisId], references: [id], onDelete: Cascade)
+
+  @@map("ilm_diagnosis_recommendations")
+}
+
+// New Association / Cooperative Formation Profile (stored separately from Table 1).
+model FormationProfile {
+  id                   String          @id @default(uuid())
+  associationId        String          @unique
+  proposedName         String
+  associationType      String
+  formationStatus      FormationStatus @default(planning)
+  intendedTotalMembers Int
+  intendedAdultFemale  Int
+  intendedAdultMale    Int
+  intendedYouthFemale  Int
+  intendedYouthMale    Int
+  femalePwd            Int
+  malePwd              Int
+  youthAgeMin          Int
+  youthAgeMax          Int
+  designTeam           String
+  updatedById          String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  association Association @relation(fields: [associationId], references: [id])
+
+  @@map("formation_profiles")
+}
+
+// One shared Canvas per association. The pathway sets the mode; it is never two tools.
+model CanvasPlan {
+  id                 String     @id @default(uuid())
+  associationId      String     @unique
+  mode               CanvasMode
+  sourceAssessmentId String?
+  approvedAt         DateTime?
+  approvedById       String?
+  approvingAuthority String?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  association Association         @relation(fields: [associationId], references: [id])
+  modules     CanvasModuleEntry[]
+  blueprints  FoundingBlueprint[]
+
+  @@map("canvas_plans")
+}
+
+model CanvasModuleEntry {
+  id           String @id @default(uuid())
+  canvasPlanId String
+  moduleNo     Int
+
+  // Formation Mode: Proposed design → Agreed design → Implemented status
+  designStage          String  @default("explore")
+  proposedDesign       String?
+  agreedDesign         String?
+  implementationStatus String  @default("not_started")
+  implementationNotes  String?
+  // Structured design/planning data (Module 1 positions & power configuration,
+  // Module 4 meeting determinants & who participates least, etc.)
+  designData           Json?
+
+  // Interactive planning fields (Existing mode / refinement)
+  currentSituation       String?
+  evidence               String?
+  desiredState           String?
+  gap                    String?
+  interventionOptions    String?
+  selectedIntervention   String?
+  responsiblePerson      String?
+  timeline               String?
+  indicator              String?
+  baseline               String?
+  target                 String?
+  status                 String?
+  progressUpdate         String?
+  implementationEvidence String?
+
+  version     Int      @default(1)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  canvasPlan    CanvasPlan             @relation(fields: [canvasPlanId], references: [id])
+  revisions     CanvasModuleRevision[]
+  contributions CanvasContribution[]
+
+  @@unique([canvasPlanId, moduleNo])
+  @@map("canvas_module_entries")
+}
+
+model CanvasModuleRevision {
+  id          String   @id @default(uuid())
+  entryId     String
+  version     Int
+  snapshot    Json
+  changedById String?
+  changedAt   DateTime @default(now())
+
+  entry CanvasModuleEntry @relation(fields: [entryId], references: [id])
+
+  @@map("canvas_module_revisions")
+}
+
+// Individual member suggestions, observations, concerns and alternatives (Discuss stage).
+model CanvasContribution {
+  id        String   @id @default(uuid())
+  entryId   String
+  authorId  String
+  kind      String
+  text      String
+  createdAt DateTime @default(now())
+
+  entry  CanvasModuleEntry @relation(fields: [entryId], references: [id])
+  author User              @relation(fields: [authorId], references: [id])
+
+  @@map("canvas_contributions")
+}
+
+// Founding Inclusive Leadership Blueprint (versioned, linked to the formation record).
+model FoundingBlueprint {
+  id                 String   @id @default(uuid())
+  associationId      String
+  canvasPlanId       String
+  version            Int
+  approvingAuthority String
+  approvedById       String
+  approvedAt         DateTime @default(now())
+  snapshot           Json
+
+  association     Association      @relation(fields: [associationId], references: [id])
+  canvasPlan      CanvasPlan       @relation(fields: [canvasPlanId], references: [id])
+  actionPlans     ActionPlan[]
+  lqorAssessments LqorAssessment[]
+
+  @@unique([associationId, version])
+  @@map("founding_blueprints")
 }

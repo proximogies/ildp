@@ -1,143 +1,98 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { format } from 'date-fns';
+import { Plus, ClipboardList, Printer } from 'lucide-react';
 import api from '../lib/api.js';
-import { Plus, FileText, AlertCircle } from 'lucide-react';
+import { errorMessage, fullName } from '../lib/instrument.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { PageHeader, Alert, Loader, Modal, Field, Empty } from '../components/ui.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
-import { useForm } from 'react-hook-form';
+import { BandBadge } from '../components/ilm.jsx';
+import { StartAssessmentModal } from './AssociationProfilePage.jsx';
 
 export default function AssessmentsPage() {
-  const [searchParams] = useSearchParams();
-  const [assessments, setAssessments] = useState([]);
-  const [meta, setMeta] = useState({});
-  const [showForm, setShowForm] = useState(false);
-  const [formError, setFormError] = useState('');
-  const [associations, setAssociations] = useState([]);
+  const { hasRole } = useAuth();
+  const staff = hasRole('super_admin') || hasRole('program_manager');
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [list, setList] = useState(null);
   const [rounds, setRounds] = useState([]);
-  const { register, handleSubmit, reset, formState: { isSubmitting, errors } } = useForm();
+  const [filters, setFilters] = useState({ status: params.get('status') || '', roundId: params.get('roundId') || '' });
+  const [error, setError] = useState('');
+  const [picking, setPicking] = useState(false);
+  const [starting, setStarting] = useState(null);
 
-  const fetchAssessments = () => {
-    const params = { limit: 50 };
-    if (searchParams.get('associationId')) params.associationId = searchParams.get('associationId');
-    if (searchParams.get('roundId')) params.roundId = searchParams.get('roundId');
-    api.get('/assessments', { params }).then(r => { setAssessments(r.data.data); setMeta(r.data.meta); });
-  };
-
+  useEffect(() => { api.get('/assessment-rounds').then(r => setRounds(r.data.data)).catch(() => {}); }, []);
   useEffect(() => {
-    fetchAssessments();
-    api.get('/associations', { params: { limit: 100 } }).then(r => setAssociations(r.data.data));
-    api.get('/assessment-rounds').then(r => setRounds(r.data.data));
-  }, []);
+    api.get('/assessments', { params: Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) }).then(r => setList(r.data.data)).catch(e => setError(errorMessage(e)));
+  }, [filters]);
 
-  const onSubmit = async (data) => {
-    setFormError('');
-    try {
-      await api.post('/assessments', data);
-      reset();
-      setShowForm(false);
-      fetchAssessments();
-    } catch (err) {
-      setFormError(err.response?.data?.message || err.response?.data?.errors?.[0]?.msg || 'Failed to create assessment. Please try again.');
-    }
-  };
+  const open = a => (a.status === 'approved' ? `/assessments/${a.id}/scorecard` : a.status === 'submitted' && (staff || hasRole('reviewer')) ? `/assessments/${a.id}/review` : `/assessments/${a.id}`);
 
   return (
-    <div className="p-6 space-y-5">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Assessments</h1>
-          <p className="text-gray-500 text-sm mt-1">{meta.total ?? 0} total</p>
-        </div>
-        <button className="btn-primary flex items-center gap-2" onClick={() => { setShowForm(true); setFormError(''); }}>
-          <Plus size={16} /> New Assessment
-        </button>
+    <div className="p-4 sm:p-6 lg:p-8 max-w-[1200px] mx-auto">
+      <PageHeader
+        title="LQoR Assessments"
+        subtitle="One assessment per association per round. Each records Table 1, the Leadership Position Register and Tables 4A–4E, then moves through submission and review."
+        actions={<>
+          <Link className="btn-secondary" to="/print/lqor-form" target="_blank"><Printer size={15} /> Blank paper form</Link>
+          {(staff || hasRole('facilitator') || hasRole('association_leader')) && <button className="btn-primary" onClick={() => setPicking(true)}><Plus size={15} /> Start assessment</button>}
+        </>}
+      />
+      <Alert className="mb-4">{error}</Alert>
+      <div className="flex gap-3 mb-4">
+        <select className="input w-56" value={filters.roundId} onChange={e => setFilters(f => ({ ...f, roundId: e.target.value }))}><option value="">All rounds</option>{rounds.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}</select>
+        <select className="input w-48" value={filters.status} onChange={e => setFilters(f => ({ ...f, status: e.target.value }))}><option value="">All statuses</option>{['draft', 'submitted', 'flagged', 'approved'].map(s => <option key={s} value={s} className="capitalize">{s}</option>)}</select>
       </div>
-
-      {showForm && (
-        <div className="card p-5">
-          <h2 className="font-semibold text-gray-900 mb-4">Create Assessment</h2>
-
-          {formError && (
-            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm flex items-start gap-2 mb-4">
-              <AlertCircle size={15} className="shrink-0 mt-0.5" /> {formError}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit(onSubmit)} className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="label">Association *</label>
-              <select className="input" {...register('associationId', { required: true })}>
-                <option value="">Select association...</option>
-                {associations.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-              {errors.associationId && <p className="text-red-500 text-xs mt-1">Required</p>}
-            </div>
-            <div>
-              <label className="label">Assessment Round *</label>
-              <select className="input" {...register('assessmentRoundId', { required: true })}>
-                <option value="">Select round...</option>
-                {rounds.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}
-              </select>
-              {errors.assessmentRoundId && <p className="text-red-500 text-xs mt-1">Required</p>}
-            </div>
-            <div>
-              <label className="label">Assessment Type</label>
-              <select className="input" {...register('assessmentType')}>
-                <option value="self_assessment">Self Assessment</option>
-                <option value="facilitator_led">Facilitator Led</option>
-                <option value="validated">Validated</option>
-              </select>
-            </div>
-            <div className="col-span-2 flex gap-3 justify-end">
-              <button type="button" className="btn-secondary" onClick={() => { setShowForm(false); reset(); setFormError(''); }}>Cancel</button>
-              <button type="submit" className="btn-primary" disabled={isSubmitting}>
-                {isSubmitting ? 'Creating...' : 'Create Assessment'}
-              </button>
-            </div>
-          </form>
+      {!list ? <Loader /> : list.length === 0 ? <div className="card"><Empty icon={ClipboardList}>No assessments match.</Empty></div> : (
+        <div className="card overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-earth-50 text-left text-earth-600"><tr><th className="p-3">Association</th><th>Round</th><th>Assigned to</th><th>Status</th><th>Version</th><th>Result</th><th>Updated</th></tr></thead>
+            <tbody>
+              {list.map(a => (
+                <tr key={a.id} className="border-t border-earth-100 hover:bg-earth-50/50">
+                  <td className="p-3"><Link className="font-semibold text-growth-700 hover:underline" to={open(a)}>{a.association.name}</Link>{a.attempt > 1 && <span className="text-xs text-amber-700 ml-1">(attempt {a.attempt})</span>}</td>
+                  <td>{a.round.title} <span className="text-xs text-earth-500 capitalize">· {a.round.roundType}</span></td>
+                  <td>{fullName(a.assignedTo)}</td>
+                  <td><StatusBadge status={a.status} /></td>
+                  <td>{a.version}</td>
+                  <td>{a.result ? <BandBadge band={a.result.band} stage={a.result.rbetStage} score={a.result.totalScore} /> : '—'}</td>
+                  <td className="text-xs text-earth-500">{format(new Date(a.updatedAt), 'd MMM yyyy')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
-
-      <div className="card overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-gray-50 border-b border-gray-200">
-            <tr>
-              {['Association', 'Round', 'Type', 'Status', 'Score', 'Band', 'Actions'].map(h => (
-                <th key={h} className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wide">{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {assessments.length === 0 ? (
-              <tr><td colSpan={7} className="px-4 py-12 text-center text-gray-400">
-                <FileText size={32} className="mx-auto mb-2 opacity-30" />
-                No assessments found
-              </td></tr>
-            ) : assessments.map(a => (
-              <tr key={a.id} className="hover:bg-gray-50 transition-colors">
-                <td className="px-4 py-3 font-medium text-gray-900">{a.association?.name}</td>
-                <td className="px-4 py-3 text-gray-500">{a.assessmentRound?.title}</td>
-                <td className="px-4 py-3 text-gray-500 capitalize">{a.assessmentType?.replace('_', ' ')}</td>
-                <td className="px-4 py-3"><StatusBadge status={a.status} /></td>
-                <td className="px-4 py-3 font-semibold">{a.overallScore != null ? a.overallScore.toFixed(2) : '—'}</td>
-                <td className="px-4 py-3">{a.scoreBand?.name ?? '—'}</td>
-                <td className="px-4 py-3">
-                  <div className="flex items-center gap-3">
-                    {['draft', 'in_progress', 'correction_requested'].includes(a.status) && (
-                      <Link to={`/assessments/${a.id}/form`} className="text-xs font-medium text-growth-600 hover:underline">Fill Form</Link>
-                    )}
-                    {['submitted', 'under_review'].includes(a.status) && (
-                      <Link to={`/assessments/${a.id}/review`} className="text-xs font-medium text-amber-600 hover:underline">Review</Link>
-                    )}
-                    {a.status === 'approved' && (
-                      <Link to={`/assessments/${a.id}/scorecard`} className="text-xs font-medium text-green-600 hover:underline">Scorecard</Link>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {picking && <PickAssociation onClose={() => setPicking(false)} onPick={a => { setPicking(false); setStarting(a); }} />}
+      {starting && <StartAssessmentModal association={starting} staff={staff} onClose={() => setStarting(null)} onCreated={a => navigate(`/assessments/${a.id}`)} />}
     </div>
+  );
+}
+
+function PickAssociation({ onClose, onPick }) {
+  const [list, setList] = useState(null);
+  const [id, setId] = useState('');
+  const [err, setErr] = useState('');
+  useEffect(() => { api.get('/associations').then(r => setList(r.data.data)).catch(e => setErr(errorMessage(e))); }, []);
+  const pick = async () => {
+    try { const r = await api.get(`/associations/${id}`); onPick(r.data.data); } catch (e) { setErr(errorMessage(e)); }
+  };
+  const chosen = list?.find(a => a.id === id);
+  const blocked = chosen && chosen.entryPathway === 'formation' && !chosen.leadershipEstablishedAt;
+  return (
+    <Modal title="Start LQoR assessment" onClose={onClose}>
+      <div className="space-y-3">
+        <Alert>{err}</Alert>
+        <Field label="Association">
+          <select className="input" value={id} onChange={e => setId(e.target.value)}>
+            <option value="">Select…</option>
+            {list?.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </Field>
+        {blocked && <Alert kind="info">This association is on the formation pathway. LQoR becomes available after the Founding Blueprint is approved and leadership is established.</Alert>}
+        <div className="flex justify-end gap-2"><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!id || blocked} onClick={pick}>Continue</button></div>
+      </div>
+    </Modal>
   );
 }

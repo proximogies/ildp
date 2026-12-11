@@ -21,23 +21,47 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-earth-100 via-growth-50 to-earth-50 flex items-center justify-center p-4 relative overflow-hidden">
-      {/* Decorative elements */}
+    <div className="min-h-screen bg-gradient-to-br from-earth-100 via-growth-50 to-earth-50 flex items-center justify-center p-6 relative overflow-hidden">
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-20 left-10 w-72 h-72 bg-growth-200/20 rounded-full blur-3xl animate-pulse" />
-        <div className="absolute bottom-20 right-10 w-96 h-96 bg-earth-200/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
+        <div className="absolute top-20 left-10 w-72 h-72 bg-growth-200/20 rounded-full blur-3xl" />
+        <div className="absolute bottom-20 right-10 w-96 h-96 bg-earth-200/20 rounded-full blur-3xl" />
       </div>
 
-      <div className="w-full max-w-md relative z-10 animate-scale-in">
-        {/* Header */}
-        <div className="text-center mb-8 animate-slide-down">
-          <div className="inline-flex items-center justify-center w-20 h-20 bg-gradient-to-br from-growth-600 to-growth-700 rounded-3xl shadow-strong mb-6 hover:shadow-glow transition-all duration-300 hover:scale-105">
-            <Sprout className="text-white" size={36} strokeWidth={2.5} />
+      <div className="w-full max-w-6xl relative z-10 grid lg:grid-cols-[1.3fr_1fr] gap-10 items-center">
+        {/* Landing page */}
+        <div className="animate-slide-down">
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-growth-600 to-growth-700 rounded-3xl shadow-strong mb-6">
+            <Sprout className="text-white" size={30} strokeWidth={2.5} />
           </div>
-          <h1 className="text-3xl font-display font-bold text-gray-900 mb-2 tracking-tight">Welcome to ILDP</h1>
-          <p className="text-earth-600 font-medium">Inclusive Leadership Digital Platform</p>
+          <h1 className="text-4xl lg:text-5xl font-display font-bold text-gray-900 tracking-tight">Welcome to ILMDP</h1>
+          <p className="text-xl text-earth-600 font-medium mt-2">Inclusive Leadership Model Digital Platform</p>
+          <div className="mt-8 space-y-4 text-gray-700 leading-relaxed">
+            <h2 className="font-display font-bold text-gray-900">About the Platform:</h2>
+            <p>
+              Recognizing the Gender and Youth inclusion gap in most agricultural association and cooperatives, the PROSSIVA
+              program co-created the <b>Inclusive Leadership Model (ILM)</b> as a framework designed to improve inclusion and
+              participation within agricultural association and cooperatives.
+            </p>
+            <p>
+              This <b>Inclusive Leadership Model Digital Platform</b> is designed to promote Gender and Youth inclusion in
+              associations and cooperatives by providing a practical, participatory method for associations and cooperatives
+              to analyze their own group dynamics and build a more inclusive, effective, and sustainable leadership structure.
+              The tool also allows researchers to assess, analyze, and facilitate gender and youth inclusiveness of existing
+              and new agricultural associations and cooperatives.
+            </p>
+          </div>
+          <div className="mt-8 grid grid-cols-3 gap-3 text-sm">
+            {[['DIAGNOSE', 'Leadership Quality of Representation (LQoR) Tool'], ['DESIGN', 'Inclusive Leadership Model Canvas'], ['IMPROVE', 'Action Plan + Dashboard']].map(([k, v]) => (
+              <div key={k} className="card p-4">
+                <p className="font-display font-bold text-growth-700">{k}</p>
+                <p className="text-xs text-earth-600 mt-1">{v}</p>
+              </div>
+            ))}
+          </div>
         </div>
 
+        <div className="w-full max-w-md justify-self-center animate-scale-in">
+        <h2 className="font-display font-bold text-2xl text-gray-900 mb-4 text-center">Sign in</h2>
         {/* Form */}
         <div className="card p-8 shadow-strong animate-slide-up" style={{ animationDelay: '100ms' }}>
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
@@ -95,8 +119,9 @@ export default function LoginPage() {
         </div>
 
         <p className="text-center text-xs text-earth-500 mt-8 font-medium">
-          © {new Date().getFullYear()} ILDP. Empowering inclusive agricultural leadership.
+          © {new Date().getFullYear()} ILMDP · Gender and Youth Inclusive Leadership Model (GY-ILM)
         </p>
+        </div>
       </div>
     </div>
   );
